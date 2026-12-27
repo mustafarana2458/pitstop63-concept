@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-display: var(--font-archivo), "Arial Black", sans-serif;
+  --font-sans: var(--font-urbanist), system-ui, sans-serif;
+}
+/* Sampled from the brand images */
+@theme {
+  --color-taupe: #b5a58e;
+  --color-menu: #928676;
+  --color-roast: #4b2e2a;
+  --color-cream: #fdf2e3;
+  --color-night: #120d0b;
+  --color-signal: #ff2b17;
+}
+
+html { background: var(--color-night); -webkit-text-size-adjust: 100%; }
+body { font-family: var(--font-sans); color: var(--color-cream); overflow-x: clip; }
+::selection { background: var(--color-roast); color: var(--color-cream); }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 4px; }
+
+@utility wide { font-family: var(--font-display); font-stretch: 125%; font-weight: 900; letter-spacing: -0.03em; }
+@utility label { font-family: var(--font-display); font-stretch: 118%; font-weight: 650; letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
+/* The leaning tag shape from the winter menu */
+@utility tag { clip-path: polygon(0 0, calc(100% - 0.8em) 0, 100% 100%, 0.8em 100%); }
+
+/* Colour change: the five logo stripes race across, the widest one paints the page. */
+.sweep { position: absolute; top: -5%; bottom: -5%; left: 0; width: 246vmax; display: flex; will-change: transform; visibility: hidden; }
+.sweep i { display: block; height: 100%; transform: skewX(-37deg); background: var(--sweep); margin-left: 5vmax; }
+.sweep i:nth-child(1) { width: 190vmax; margin-left: 0; }
+.sweep i:nth-child(2) { width: 13vmax; }
+.sweep i:nth-child(3) { width: 9.5vmax; }
+.sweep i:nth-child(4) { width: 7vmax; }
+.sweep i:nth-child(5) { width: 4.5vmax; }
+
+@media (prefers-reduced-motion: no-preference) { .scroll-cue { animation: cue 1.5s ease-in-out infinite; } }
+@keyframes cue { 0%, 100% { transform: translateY(-2px); } 50% { transform: translateY(4px); } }
+
+.lamp { background: radial-gradient(circle at 50% 40%, #2b1512, #160907 70%); box-shadow: inset 0 2px 6px #000; transition: background 90ms, box-shadow 90ms; }
+.lamp[data-on="true"] { background: radial-gradient(circle at 50% 38%, #ffd9c9 0%, #ff5a3c 22%, #ff2b17 52%, #b60d02 100%); box-shadow: 0 0 34px 6px rgb(255 43 23 / 0.55), 0 0 110px 30px rgb(255 43 23 / 0.28); }
