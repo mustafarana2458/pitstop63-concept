@@ -3,9 +3,11 @@ import { Environment, Lightformer } from "@react-three/drei";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
-import { DRINKS } from "@/lib/drinks";
+import { DRINKS, LAST } from "@/lib/drinks";
+import { BRAKE, END, FINISH, span } from "@/lib/lap";
 import { rig, useStore } from "@/lib/store";
-import { Cup } from "./Cup";
+import { Cup, LapCup } from "./Cup";
+import { Tunnel } from "./Tunnel";
 import { bean } from "./geometry";
 import { hash, shadowTexture, softBean } from "./textures";
 
@@ -15,7 +17,26 @@ const pointer = { x: 0, y: 0 };
 /** Signed distance from the front slot, wrapped to -3..3. */
 const wrap = (d: number) => ((((d + 3) % 6) + 6) % 6) - 3;
 
-function Lineup({ q, mobile }: { q: number; mobile: boolean }) {
+const lerp = THREE.MathUtils.lerp, TAU = Math.PI * 2;
+const view = (w: number, h: number) => (w / h < 0.8 ? { z: 13.4, look: 0.98 } : { z: 11.2, look: 0.84 });
+
+/** Where the cup must stand, in 3D, to fill the slot in its menu card. Solved with the camera at rest. */
+function useLanding() {
+  const cam = useMemo(() => new THREE.PerspectiveCamera(), []), ray = useMemo(() => new THREE.Vector3(), []), memo = useRef({ key: "", x: 0, y: 0, k: 1 });
+  return (w: number, h: number) => {
+    const { x, y, h: tall } = rig.slot, key = [x, y, tall, w, h].join();
+    if (key === memo.current.key || !tall) return memo.current;
+    const v = view(w, h);
+    cam.fov = 27; cam.aspect = w / h; cam.position.set(0, 1.95, v.z); cam.lookAt(0, v.look, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    const at = (px: number, py: number) => { ray.set((px / w) * 2 - 1, 1 - (py / h) * 2, 0.5).unproject(cam).sub(cam.position); return ray.multiplyScalar(-cam.position.z / ray.z).add(cam.position); };
+    const foot = at(x, y).clone(), head = at(x, y - tall);
+    return (memo.current = { key, x: foot.x, y: foot.y, k: (head.y - foot.y) / 2.5 });
+  };
+}
+
+function Lineup({ q, mobile, shortStraw }: { q: number; mobile: boolean; shortStraw: boolean }) {
+  const { size, camera } = useThree(), landing = useLanding(), foot = useMemo(() => new THREE.Vector3(), []);
+  const ground = useMemo(() => new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false }), []);
   const slots = useRef<(THREE.Group | null)[]>([]);
   const lean = useRef({ v: 0, x: 0, last: rig.pos - rig.entry });
   const shadow = useMemo(() => new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false }), []);
@@ -30,11 +51,11 @@ function Lineup({ q, mobile }: { q: number; mobile: boolean }) {
     L.v += ((goal - L.x) * 130 - L.v * 11) * s;
     L.x = THREE.MathUtils.clamp(L.x + L.v * s, -0.21, 0.21); // a lean, never a topple
 
-    const t = clock.elapsedTime;
+    const t = clock.elapsedTime, lap = rig.s, away = span(lap, 5.1, 5.7);
     slots.current.forEach((g, i) => {
       if (!g) return;
       const o = wrap(i - pos), a = o * gap, near = Math.max(0, 1 - Math.abs(o));
-      g.visible = Math.abs(o) < 2.7;
+      g.visible = Math.abs(o) < 2.7 && (i === LAST || away < 1);
       if (!g.visible) return;
       g.position.set(Math.sin(a) * R, 0, Math.cos(a) * R - R);
       const cup = g.children[1];
@@ -44,13 +65,31 @@ function Lineup({ q, mobile }: { q: number; mobile: boolean }) {
       cup.rotation.set(0, a * 0.5 - o * 1.1 * (1 - near) * 0.35 + idle + pointer.x * 0.22 * near, L.x);
       cup.position.y = reduced ? 0 : Math.abs(L.x) * 0.12;
       g.children[0].scale.setScalar(k * 2.35);
+      if (i === LAST && lap <= LAST) { ground.opacity = 1; cup.rotation.x = 0; }
+      if (lap <= LAST) return;
+      if (i !== LAST) { g.position.x += Math.sign(o) * away * 6; return; }
+
+      // From here the last cup leaves the line-up. Every value starts at its hero value and is a function of scroll.
+      const side = size.width >= 768 && size.width >= size.height, half = Math.tan((13.5 * Math.PI) / 180) * view(size.width, size.height).z * (size.width / size.height);
+      const go = span(lap, 5.15, 5.85), back = span(lap, FINISH + 0.12, FINISH + 0.85), air = span(lap, FINISH + 0.3, FINISH + 1) * (1 - span(lap, BRAKE - 0.7, BRAKE)), land = span(lap, BRAKE, END);
+      const spin = span(lap, 5.12, 5.95) + span(lap, FINISH - 0.95, FINISH - 0.1), rush = reduced ? 0 : air * Math.min(1, Math.abs(rig.v) / 2.5);
+      const nose = span(lap, BRAKE - 0.75, BRAKE - 0.4) * (1 - span(lap, BRAKE - 0.4, BRAKE)); // dips forward as it brakes
+      const to = landing(size.width, size.height), big = side ? 1.2 : 1.08;
+      let x = side ? half * 0.47 * go * (1 - back) : 0, y = air * 0.34 + rush * Math.sin(t * 37) * 0.012, scale = lerp(lerp(k, big, go), 0.98, back);
+      x = lerp(x + rush * Math.sin(t * 29) * 0.014, to.x, land); y = lerp(y, to.y, land) + Math.sin(land * Math.PI) * 0.12; scale = lerp(scale, to.k, land);
+      g.position.set(x, y, 0);
+      cup.scale.setScalar(scale);
+      cup.rotation.x = -0.3 * air + 0.2 * nose; cup.rotation.y += Math.atan2(-x, 11.2) + spin * TAU + rush * Math.sin(t * 9) * 0.06;
+      foot.copy(g.position).project(camera); rig.cup = { x: ((foot.x + 1) / 2) * size.width, y: ((1 - foot.y) / 2) * size.height, k: scale };
+      g.children[0].scale.setScalar(scale * 2.35);
+      ground.opacity = 1 - span(lap, FINISH + 0.2, FINISH + 0.6) * (1 - span(lap, BRAKE + 0.55, END));
     });
   });
 
   return DRINKS.map((d, i) => (
     <group key={d.id} ref={(g) => { slots.current[i] = g; }}>
-      <mesh rotation-x={-Math.PI / 2} position-y={0.012} material={shadow} renderOrder={1}><planeGeometry /></mesh>
-      <group><Cup drink={d} q={q} /></group>
+      <mesh rotation-x={-Math.PI / 2} position-y={0.012} material={i === LAST ? ground : shadow} renderOrder={1}><planeGeometry /></mesh>
+      <group>{i === LAST ? <LapCup q={q} shortStraw={shortStraw} /> : <Cup drink={d} q={q} shortStraw={shortStraw} />}</group>
     </group>
   ));
 }
@@ -59,10 +98,10 @@ function Lineup({ q, mobile }: { q: number; mobile: boolean }) {
 function Track({ mobile }: { mobile: boolean }) {
   const gap = mobile ? 0.325 : 0.395;
   const mat = useMemo(() => new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms: { spin: { value: 0 } },
+    transparent: true, depthWrite: false, uniforms: { spin: { value: 0 }, fade: { value: 1 } },
     vertexShader: "varying vec2 p; void main(){ p = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
     fragmentShader: `
-      varying vec2 p; uniform float spin;
+      varying vec2 p; uniform float spin, fade;
       float band(float x, float a, float b){ float w = fwidth(x); return smoothstep(a-w,a+w,x) * (1.-smoothstep(b-w,b+w,x)); }
       void main(){
         float r = length(p), a = atan(p.x, -p.y);
@@ -77,12 +116,13 @@ function Track({ mobile }: { mobile: boolean }) {
         float edge = 1. - smoothstep(.56, .82, abs(a));
         vec3 c = mix(vec3(.05,.018,.012), mix(vec3(.98,.9,.78), col, kerb), clamp(alpha,0.,1.));
         float base = band(r, ${(R - 2.2).toFixed(1)}, ${(R + 1.02).toFixed(2)}) * .2 * smoothstep(${(R - 2.2).toFixed(1)}, ${(R + 0.9).toFixed(1)}, r);
-        gl_FragColor = vec4(c, max(alpha, base) * edge);
+        gl_FragColor = vec4(c, max(alpha, base) * edge * fade);
         #include <colorspace_fragment>
       }`,
   }), []);
-  useFrame(() => { mat.uniforms.spin.value = (rig.pos - rig.entry) * gap; });
-  return <mesh rotation-x={-Math.PI / 2} position={[0, 0, -R]} material={mat}><ringGeometry args={[R - 2.2, R + 1.4, 96, 1]} /></mesh>;
+  const mesh = useRef<THREE.Mesh>(null);
+  useFrame(() => { mat.uniforms.spin.value = (rig.pos - rig.entry) * gap; const f = (mat.uniforms.fade.value = 1 - span(rig.s, 5.1, 5.6)); mesh.current!.visible = f > 0; });
+  return <mesh ref={mesh} rotation-x={-Math.PI / 2} position={[0, 0, -R]} material={mat}><ringGeometry args={[R - 2.2, R + 1.4, 96, 1]} /></mesh>;
 }
 
 /**
@@ -90,7 +130,7 @@ function Track({ mobile }: { mobile: boolean }) {
  * a few pre-blurred ones sit further back for depth.
  */
 function Beans({ count, blurred, q }: { count: number; blurred: number; q: number }) {
-  const ref = useRef<THREE.InstancedMesh>(null), soft = useRef<THREE.Group>(null);
+  const ref = useRef<THREE.InstancedMesh>(null), soft = useRef<THREE.Group>(null), root = useRef<THREE.Group>(null);
   const g = useMemo(() => bean(q), [q]), tex = useMemo(() => softBean(), []), o = useMemo(() => new THREE.Object3D(), []);
   const seeds = useMemo(() => Array.from({ length: count + blurred }, (_, i) => {
     const r = (k: number) => hash(i, k, 85), far = i >= count;
@@ -98,24 +138,26 @@ function Beans({ count, blurred, q }: { count: number; blurred: number; q: numbe
   }), [count, blurred]);
 
   useFrame(({ clock }) => {
-    const t = useStore.getState().reduced ? 0 : clock.elapsedTime, pos = rig.pos - rig.entry;
+    const t = useStore.getState().reduced ? 0 : clock.elapsedTime, gone = span(rig.s, 5.1, 5.6), pos = rig.pos - rig.entry + gone * 1.5;
+    root.current!.visible = gone < 1;
+    if (gone >= 1) return;
     seeds.forEach((b, i) => {
       const x = ((((b.x - pos * 2.2 * b.par) % 14) + 14) % 14) - 7, y = b.y + Math.sin(t * b.w + b.p) * 0.14;
       if (i < count) {
-        o.position.set(x, y, b.z); o.rotation.set(t * b.w * 0.5 + b.p, t * b.w * 0.4 + b.p * 2, b.p + pos * b.w); o.scale.setScalar(b.s);
+        o.position.set(x, y, b.z); o.rotation.set(t * b.w * 0.5 + b.p, t * b.w * 0.4 + b.p * 2, b.p + pos * b.w); o.scale.setScalar(b.s * (1 - gone));
         o.updateMatrix(); ref.current!.setMatrixAt(i, o.matrix);
       } else {
         const m = soft.current!.children[i - count] as THREE.Mesh;
-        m.position.set(x, y, b.z); m.rotation.z = b.p + t * b.w * 0.15; m.scale.setScalar(b.s);
+        m.position.set(x, y, b.z); m.rotation.z = b.p + t * b.w * 0.15; m.scale.setScalar(b.s * (1 - gone));
       }
     });
     ref.current!.instanceMatrix.needsUpdate = true;
   });
   return (
-    <>
+    <group ref={root}>
       <instancedMesh ref={ref} args={[g, undefined, count]} frustumCulled={false}><meshStandardMaterial color="#4a2413" roughness={0.36} /></instancedMesh>
       <group ref={soft}>{Array.from({ length: blurred }, (_, i) => <mesh key={i} renderOrder={-1}><planeGeometry /><meshBasicMaterial map={tex} transparent opacity={0.6} depthWrite={false} toneMapped={false} /></mesh>)}</group>
-    </>
+    </group>
   );
 }
 
@@ -139,15 +181,15 @@ function Governor({ tier, onChange }: { tier: number; onChange: (step: 1 | -1) =
 }
 
 function CameraRig() {
-  const { camera, size } = useThree();
+  const { camera, size } = useThree(), drift = useRef({ x: 0, y: 0 });
   useFrame((_, dt) => {
-    const cam = camera as THREE.PerspectiveCamera, tall = size.width / size.height < 0.8;
-    const z = tall ? 13.4 : 11.2, look = tall ? 0.98 : 0.84, k = 1 - Math.exp(-Math.min(dt, 0.1) * 4);
+    const cam = camera as THREE.PerspectiveCamera, v = view(size.width, size.height), k = 1 - Math.exp(-Math.min(dt, 0.1) * 4), d = drift.current;
     const calm = useStore.getState().reduced ? 0 : 1;
-    cam.position.x += (pointer.x * 0.35 * calm - cam.position.x) * k;
-    cam.position.y += (1.95 - pointer.y * 0.18 * calm - cam.position.y) * k;
-    cam.position.z = z;
-    cam.lookAt(0, look, 0);
+    d.x += (pointer.x * 0.35 * calm - d.x) * k;
+    d.y += (-pointer.y * 0.18 * calm - d.y) * k;
+    const free = 1 - span(rig.s, BRAKE, END - 0.05); // no drift once landed, so the cup stays exactly in its card
+    cam.position.set(d.x * free, 1.95 + d.y * free, v.z);
+    cam.lookAt(0, v.look, 0);
   });
   return null;
 }
@@ -172,38 +214,13 @@ function Precompiled({ children }: { children: ReactNode }) {
   return <group ref={group} visible={false}>{children}</group>;
 }
 
-export default function Scene({ mobile }: { mobile: boolean }) {
-  // Drawn above screen resolution for clean edges. Slower devices lose the blurred beans first, then pixels.
-  const [tier, setTier] = useState(0);
-  const full = mobile ? Math.min(2, window.devicePixelRatio) : Math.min(2, Math.max(1.5, window.devicePixelRatio));
-  const dpr = [full, Math.max(1, full * 0.84), Math.max(1, full * 0.68), Math.max(0.8, full * 0.55)][tier];
-  const [visible, setVisible] = useState(true), wrap = useRef<HTMLDivElement>(null);
-  const q = mobile ? 0.7 : 1;
-
-  useEffect(() => {
-    const move = (e: PointerEvent) => { if (e.pointerType === "mouse") { pointer.x = (e.clientX / innerWidth) * 2 - 1; pointer.y = (e.clientY / innerHeight) * 2 - 1; } };
-    let near = true;
-    const vis = () => setVisible(near && !document.hidden);
-    const io = new IntersectionObserver(([e]) => { near = e.isIntersecting; vis(); }); // no drawing once scrolled past
-    io.observe(wrap.current!);
-    addEventListener("pointermove", move, { passive: true });
-    document.addEventListener("visibilitychange", vis);
-    return () => { io.disconnect(); removeEventListener("pointermove", move); document.removeEventListener("visibilitychange", vis); };
-  }, []);
-
+export function Lights({ resolution }: { resolution: number }) {
   return (
-    <div ref={wrap} className="size-full" data-tier={tier}>
-    <Canvas
-      dpr={dpr} frameloop={visible ? "always" : "never"}
-      camera={{ fov: 27, near: 1, far: 40, position: [0, 1.95, 11.2] }}
-      gl={{ alpha: true, antialias: true, powerPreference: "high-performance", toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 1.02 }}
-      style={{ pointerEvents: "none" }}
-    >
-      <Governor tier={tier} onChange={(n) => setTier((t) => Math.min(3, Math.max(0, t + n)))} />
+    <>
       <directionalLight position={[4.5, 5.5, 4]} intensity={2.7} color="#fff6ea" />
       <directionalLight position={[-5, 3, -3]} intensity={1.4} color="#ffc89a" />
       {/* Garage tube lights, drawn once into the reflection map. */}
-      <Environment frames={1} resolution={mobile ? 128 : 256} environmentIntensity={1.0}>
+      <Environment frames={1} resolution={resolution} environmentIntensity={1.0}>
         <color attach="background" args={["#5a534d"]} />
         <Lightformer form="rect" intensity={5} position={[-4, 3, 3]} scale={[0.7, 7, 1]} target={[0, 1, 0]} />
         <Lightformer form="rect" intensity={3.2} position={[4.5, 2.5, 2.5]} scale={[1.3, 6, 1]} target={[0, 1, 0]} />
@@ -211,14 +228,51 @@ export default function Scene({ mobile }: { mobile: boolean }) {
         <Lightformer form="rect" intensity={1} color="#ffd9b0" position={[0, 1, 7]} scale={[9, 3, 1]} target={[0, 1, 0]} />
         <Lightformer form="rect" intensity={2.5} color="#ffb070" position={[0, 2, -6]} scale={[8, 2, 1]} target={[0, 1, 0]} />
       </Environment>
+    </>
+  );
+}
+
+export default function Scene({ mobile }: { mobile: boolean }) {
+  // Drawn above screen resolution for clean edges. Slower devices lose the blurred beans first, then pixels.
+  const [tier, setTier] = useState(0);
+  const full = mobile ? Math.min(2, window.devicePixelRatio) : Math.min(2, Math.max(1.5, window.devicePixelRatio));
+  const dpr = [full, Math.max(1, full * 0.84), Math.max(1, full * 0.68), Math.max(0.8, full * 0.55)][tier];
+  const [visible, setVisible] = useState(true), wrap = useRef<HTMLDivElement>(null), panel = useStore((st) => st.panel);
+  const [shortStraw, setShort] = useState(() => matchMedia("(max-width: 767px)").matches);
+  const q = mobile ? 0.7 : 1;
+
+  useEffect(() => {
+    const move = (e: PointerEvent) => { if (e.pointerType === "mouse") { pointer.x = (e.clientX / innerWidth) * 2 - 1; pointer.y = (e.clientY / innerHeight) * 2 - 1; } };
+    let near = true;
+    const vis = () => setVisible(near && !document.hidden);
+    const io = new IntersectionObserver(([e]) => { near = e.isIntersecting; vis(); }, { rootMargin: "160px 0px" }); // no drawing once scrolled past
+    const narrow = matchMedia("(max-width: 767px)"), cut = () => setShort(narrow.matches);
+    narrow.addEventListener("change", cut);
+    io.observe(wrap.current!);
+    addEventListener("pointermove", move, { passive: true });
+    document.addEventListener("visibilitychange", vis);
+    return () => { io.disconnect(); narrow.removeEventListener("change", cut); removeEventListener("pointermove", move); document.removeEventListener("visibilitychange", vis); };
+  }, []);
+
+  return (
+    <div ref={wrap} className="size-full" data-tier={tier} data-live={visible && !panel}>
+    <Canvas
+      dpr={dpr} frameloop={visible && !panel ? "always" : "never"}
+      camera={{ fov: 27, near: 1, far: 40, position: [0, 1.95, 11.2] }}
+      gl={{ alpha: true, antialias: true, powerPreference: "high-performance", toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 1.02 }}
+      style={{ pointerEvents: "none" }}
+    >
+      <Governor tier={tier} onChange={(n) => setTier((t) => Math.min(3, Math.max(0, t + n)))} />
+      <Lights resolution={mobile ? 128 : 256} />
       <CameraRig />
       <Suspense fallback={null}>
         <Precompiled>
           <Track mobile={mobile} />
-          <Lineup q={q} mobile={mobile} />
+          <Lineup q={q} mobile={mobile} shortStraw={shortStraw} />
           <Beans key={tier > 0 ? "lite" : "full"} count={mobile ? 4 : 8} blurred={tier > 0 ? 0 : mobile ? 3 : 6} q={q * 0.8} />
         </Precompiled>
       </Suspense>
+      <Tunnel mobile={mobile} />
     </Canvas>
     </div>
   );

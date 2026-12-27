@@ -1,8 +1,8 @@
 import type Lenis from "lenis";
-import { LAST } from "./drinks";
+import { BRAKE, END, FINISH, STOPS } from "./lap";
 
 /**
- * The scroll position is the only source of truth for the hero.
+ * The scroll position is the only source of truth for the whole lap.
  * Buttons and keys move the scroll; nothing sets the drink directly.
  */
 export const track = { lenis: null as Lenis | null, top: 0, step: 1, goal: null as number | null };
@@ -16,21 +16,25 @@ function to(i: number, duration: number) {
   else window.scrollTo(0, y);
 }
 
+/** Scrolls to a position on the lap, in screens. */
 export function goTo(i: number) {
-  const goal = Math.min(LAST, Math.max(0, i));
+  const goal = Math.min(END, Math.max(0, i));
   track.goal = goal;
-  to(goal, Math.min(1.9, 0.75 + 0.25 * Math.abs(goal - scrolled())));
+  to(goal, Math.min(2.6, 0.75 + 0.25 * Math.abs(goal - scrolled())));
 }
+const nearest = (p: number) => STOPS.reduce((a, b) => (Math.abs(b - p) < Math.abs(a - p) ? b : a));
 /** Repeated presses add up, even while the page is still moving. */
-export const nudge = (n: number) => goTo((track.goal ?? Math.round(scrolled())) + n);
+export const nudge = (n: number) => goTo(STOPS[Math.min(STOPS.length - 1, Math.max(0, STOPS.indexOf(nearest(track.goal ?? scrolled())) + n))]);
 
-/** Brings a half-way scroll to rest on the nearest drink. Any new input cancels it. */
+/** Brings a half-way scroll to rest on the nearest drink or chapter. Any new input cancels it. */
 export function watchSettle() {
   let timer = 0, touching = false;
   const settle = () => {
     const p = scrolled();
-    if (touching || !track.lenis || p <= 0 || p >= LAST) { if (!touching) track.goal = null; return; }
-    const near = Math.round(p), off = Math.abs(p - near);
+    if (touching || !track.lenis || p <= 0 || p >= END) { if (!touching) track.goal = null; return; }
+    // Drinks and chapters always rest whole. The tunnel may rest anywhere; the landing either waits or completes.
+    if (p > FINISH + 0.5 && p <= BRAKE) { track.goal = null; return; }
+    const near = p <= FINISH + 0.5 ? Math.min(FINISH, Math.round(p)) : p < BRAKE + 0.35 ? BRAKE : END, off = Math.abs(p - near);
     if (off * track.step < 1.5) { track.goal = null; return; }
     to(near, 0.5 + off * 0.9);
   };

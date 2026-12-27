@@ -15,10 +15,10 @@ const ok = (name, pass, info = "") => { if (!pass) bad++; console.log(pass ? "PA
 const wait = (ms) => p.waitForTimeout(ms);
 // What each part of the page currently says, read from the DOM
 const read = () => p.evaluate(() => {
-  const hero = document.querySelector("section"), h = hero.firstElementChild.clientHeight, off = (el) => +(el.style.transform.match(/,\s*(-?[\d.]+)%/)?.[1] ?? 0) / 106;
+  const hero = document.querySelector("[data-stage]"), h = hero.clientHeight, off = (el) => +(el.style.transform.match(/,\s*(-?[\d.]+)%/)?.[1] ?? 0) / 106;
   const at = (g) => { const vis = [...g.querySelectorAll("[data-layer]")].filter((l) => l.style.visibility !== "hidden"); return vis.length ? +vis[0].dataset.layer - off(vis[0]) / 2 : NaN; };
   const bars = [...document.querySelectorAll("[data-bar]")].map((x) => parseFloat(x.style.width));
-  return { scroll: +(scrollY / h).toFixed(3), clash: [...document.querySelectorAll("[data-roll-group]")].some((g) => [...g.querySelectorAll("[data-layer]")].filter((l) => l.style.visibility !== "hidden").length > 1), rows: [...document.querySelectorAll("[data-roll-group]")].map((g) => +at(g).toFixed(2)), bar: bars.indexOf(Math.max(...bars)), bg: hero.firstElementChild.firstElementChild.style.backgroundColor, live: document.querySelector("[aria-live]").textContent, top: hero.firstElementChild.getBoundingClientRect().top };
+  return { scroll: +(scrollY / h).toFixed(3), clash: [...document.querySelectorAll("[data-roll-group]")].some((g) => [...g.querySelectorAll("[data-layer]")].filter((l) => l.style.visibility !== "hidden").length > 1), rows: [...document.querySelectorAll("[data-roll-group]")].map((g) => +at(g).toFixed(2)), bar: bars.indexOf(Math.max(...bars)), bg: document.querySelector("[data-base]").style.backgroundColor, live: document.querySelector("[aria-live]").textContent, top: hero.getBoundingClientRect().top };
 });
 const BG = ["#b5a58e", "#5e160c", "#4b2e2a", "#96401a", "#5c6832", "#cc8430"].map((c) => `rgb(${[1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16)).join(", ")})`);
 const rests = async (name, i) => { const s = await read(); ok(name, Math.abs(s.scroll - i) < 0.01 && s.rows.every((r) => Math.abs(r - i) < 0.02) && s.bar === i && s.bg === BG[i] && s.live.includes(`Drink ${i + 1} of`), JSON.stringify(s)); };
@@ -66,17 +66,16 @@ frames.forEach((d, i) => { if (i % Math.ceil(frames.length / 8) === 0) writeFile
 let s = await read(); ok("fast scroll ends whole", s.scroll > 5 || (s.scroll >= 3 && Number.isInteger(+s.scroll.toFixed(2)) && s.rows.every((r) => Math.abs(r - Math.round(s.scroll)) < 0.02)), JSON.stringify(s));
 await burst(-1); await burst(-1); await wait(2400); await rests("fast scroll back to the top", 0);
 
-await p.getByRole("button", { name: "Biscoff Hot Chocolate" }).click(); await wait(2600); await rests("progress stripe goes to drink 4", 3);
+await p.getByRole("button", { name: "Biscoff Hot Chocolate", exact: true }).click(); await wait(2600); await rests("progress stripe goes to drink 4", 3);
 await p.getByLabel("Previous drink").click(); await wait(1700); await rests("previous arrow", 2);
 if (!mobile) {
   await p.keyboard.press("ArrowRight"); await p.keyboard.press("ArrowRight"); await wait(2200); await rests("arrow key twice adds up", 4);
   await p.keyboard.press("ArrowUp"); await wait(1700); await rests("arrow up", 3);
 }
-await p.getByRole("button", { name: "Salted Caramel Latte" }).click(); await wait(2600); await rests("last is Salted Caramel", 5);
+await p.getByRole("button", { name: "Salted Caramel Latte", exact: true }).click(); await wait(2600); await rests("last is Salted Caramel", 5);
 ok("next disabled at the end", await p.getByLabel("Next drink").isDisabled());
-await move(0.6, mobile ? 1 : 10, 30); await wait(1500); s = await read(); ok("pin releases after the last drink", s.top < -20 && s.bar === 5, `hero top ${s.top}`);
-await p.screenshot({ path: `shots/scroll-${mode}-release.png` });
-await move(-0.6, mobile ? 1 : 10, 30); await wait(1800); await rests("scrolling back re-pins on last drink", 5);
+await move(1, mobile ? 2 : 14, 30); await wait(1900); s = await read(); ok("the story follows the last drink", s.top === 0 && s.scroll === 6, s.scroll);
+await move(-1, mobile ? 2 : 14, 30); await wait(1900); await rests("scrolling back returns to the last drink", 5);
 const snd = p.getByRole("button", { name: /sound/i }); const was = await snd.getAttribute("aria-pressed"); await snd.click(); ok("sound off by default, toggles", was === "false" && (await snd.getAttribute("aria-pressed")) === "true");
 ok("no sideways overflow", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 console.log("tier", await p.evaluate(() => document.querySelector("[data-tier]").dataset.tier), "| failures:", bad, "| console:", errors.length ? [...new Set(errors)] : "none");

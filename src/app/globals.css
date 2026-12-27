@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* Wide enough for text beside the cup. three/Scene.tsx uses the same query. */
+@custom-variant side (@media (min-width: 768px) and (min-aspect-ratio: 1/1));
+
 @theme inline {
   --font-display: var(--font-archivo), "Arial Black", sans-serif;
   --font-sans: var(--font-urbanist), system-ui, sans-serif;
@@ -12,6 +15,7 @@
   --color-cream: #fdf2e3;
   --color-night: #120d0b;
   --color-signal: #ff2b17;
+  --color-ink: #2a1714;
 }
 
 html { background: var(--color-night); -webkit-text-size-adjust: 100%; }
@@ -23,6 +27,22 @@ body { font-family: var(--font-sans); color: var(--color-cream); overflow-x: cli
 @utility label { font-family: var(--font-display); font-stretch: 118%; font-weight: 650; letter-spacing: 0.01em; font-variant-numeric: tabular-nums; }
 /* The leaning tag shape from the winter menu */
 @utility tag { clip-path: polygon(0 0, calc(100% - 0.8em) 0, 100% 100%, 0.8em 100%); }
+
+/* Story lettering: above the cup on phones, clear of the straw on tablets, beside the cup on wide screens */
+.story-word { font-size: 12vw; }
+.story-brake { top: 10svh; font-size: 10.5vw; text-align: center; }
+@media (min-width: 768px) {
+  .story-word { font-size: 7vw; }
+  .story-brake { display: grid; grid-template-columns: 1fr 1fr; gap: 11vw; font-size: 5vw; text-align: left; }
+  .story-brake > :first-child { text-align: right; }
+}
+@media (min-width: 768px) and (min-aspect-ratio: 1/1) {
+  .story-word { font-size: min(7.3vw, 17svh); }
+  .story-brake { top: 40svh; gap: min(26vw, 46svh); font-size: min(4.4vw, 9svh); }
+}
+
+/* Finish line on the leading edge of the menu */
+.checker { background: conic-gradient(var(--color-night) 25%, var(--color-cream) 0 50%, var(--color-night) 0 75%, var(--color-cream) 0) 0 0 / clamp(1.5rem, 3vw, 2.75rem) clamp(1.5rem, 3vw, 2.75rem); }
 
 /* Colour change: the five logo stripes race across, the widest one paints the page. */
 .sweep { position: absolute; top: -5%; bottom: -5%; left: 0; width: 246vmax; display: flex; will-change: transform; visibility: hidden; }

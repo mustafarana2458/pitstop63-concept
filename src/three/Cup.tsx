@@ -1,8 +1,11 @@
 "use client";
+import { useFrame } from "@react-three/fiber";
 import { use, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { Drink } from "@/lib/drinks";
+import { cupAt, FULL } from "@/lib/lap";
+import { rig } from "@/lib/store";
 import * as geo from "./geometry";
 import { biscuitTextures, hash, LIQUIDS, liquidTexture, logoMask, noise, paperTextures } from "./textures";
 
@@ -41,6 +44,44 @@ function print(mask: THREE.Texture, ink: string, stripe: string) {
   return m;
 }
 
+/**
+ * The latte that fills and empties. At full level it is identical to the plain liquid material.
+ * Instead of cutting the mesh, everything above the level is pressed down onto it, which also forms the surface.
+ */
+function lapLiquid(map: THREE.Texture) {
+  const m = new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: "#ffffff", emissiveIntensity: 0.26, roughness: 0.32, side: THREE.DoubleSide });
+  const u = { uLevel: { value: FULL }, uMilk: { value: 1 }, uSyrup: { value: 1 } };
+  m.userData.u = u;
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, u);
+    const H = geo.COLD.h.toFixed(2);
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform float uLevel;")
+      .replace("#include <uv_vertex>", `#include <uv_vertex>\n vMapUv.y = min(vMapUv.y, uLevel / ${H}); vEmissiveMapUv = vMapUv;`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+        if (transformed.y > uLevel) {
+          float wall = mix(${geo.COLD.r0.toFixed(3)}, ${geo.COLD.r1.toFixed(3)}, uLevel / ${H}) - 0.02;
+          transformed.xz *= min(1.0, wall / max(length(transformed.xz), 0.001));
+          transformed.y = uLevel;
+        }`);
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uLevel, uMilk, uSyrup; vec3 brew;")
+      .replace("#include <map_fragment>", `
+        brew = texture2D(map, vMapUv).rgb;
+        if (uSyrup < 1.0) brew = mix(vec3(0.86, 0.75, 0.61), brew, max(uSyrup, smoothstep(0.08, 0.12, vMapUv.y)));
+        if (uMilk < 1.0) {
+          float a = vMapUv.x * 6.28318, v = vMapUv.y, top = uLevel / ${H};
+          float n = 0.5 + 0.2 * sin(a * 2.0 + v * 17.0 + uMilk * 5.0) + 0.18 * sin(a * 3.0 - v * 23.0 + 1.7) + 0.12 * sin(a * 7.0 + v * 41.0 - uMilk * 7.0);
+          vec3 shot = mix(vec3(0.028, 0.007, 0.002), vec3(0.10, 0.028, 0.007), smoothstep(0.0, top, v));
+          shot = mix(shot, vec3(0.46, 0.2, 0.062), smoothstep(top - 0.03, top - 0.012, v)); // crema
+          brew = mix(shot, brew, smoothstep(0.0, 0.35, uMilk * 1.5 - v / max(top, 0.01) * 0.55 - n * 0.55));
+        }
+        diffuseColor.rgb *= brew;`)
+      .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance *= brew;");
+  };
+  return m;
+}
+
 type NutName = "peanut" | "pistachio" | "crumb";
 
 /** Lets the browser paint between pieces of work, so the start lights never stutter. */
@@ -62,7 +103,7 @@ async function buildAssets(q: number) {
     shell: geo.coldShell(seg), liquidGeo: geo.coldLiquid(seg), lid: geo.clearLid(seg), foam: geo.foamCap(q),
     hot: geo.hotBody(seg), trim: geo.hotTrim(seg), cream: geo.whippedCream(q), biscuit: geo.biscuit(q),
     coldLogo: geo.decal(geo.coldR, 1.27, 1.04), hotLogo: geo.decal(geo.hotR, 1.08, 0.96),
-    straw: new THREE.CylinderGeometry(0.042, 0.042, 0.95, 14), ice: new RoundedBoxGeometry(0.3, 0.3, 0.3, 2, 0.045),
+    pourGeo: new THREE.CylinderGeometry(1, 0.8, 1, 14), straw: new THREE.CylinderGeometry(0.042, 0.042, 0.95, 14), ice: new RoundedBoxGeometry(0.3, 0.3, 0.3, 2, 0.045),
   };
   const seats: geo.Seat[] = [], total = Math.round(520 * (0.3 + 0.7 * q));
   for (let i = 0; i < total; i += 40) { await breathe(); seats.push(...geo.creamSeats(shapes.cream, i, Math.min(total, i + 40), total)); }
@@ -71,7 +112,8 @@ async function buildAssets(q: number) {
   const nuts = { peanut: set(1.1, "#e3bd82", "#9a5a2c"), pistachio: [...set(5.3, "#b9c04f", "#6f7a2a"), geo.nutShard(9.7, "#a8683f", "#5a2a20")], crumb: set(3.2, "#c9813f", "#96521f") };
   return {
     ...shapes, seats, nuts,
-    plastic: plastic(), printWhite: print(mask, "#ffffff", "#ffffff"), printMaroon: print(mask, "#f8f2ea", "#5f201b"), liquid,
+    plastic: plastic(), printWhite: print(mask, "#ffffff", "#ffffff"), printMaroon: print(mask, "#f8f2ea", "#5f201b"), liquid, lapLiquid: lapLiquid((liquid["salted-caramel-latte"] as THREE.MeshStandardMaterial).map!),
+    pourMat: new THREE.MeshStandardMaterial({ roughness: 0.3 }), beanMat: new THREE.MeshStandardMaterial({ color: "#4a2413", roughness: 0.36 }), bean: geo.bean(q * 0.7),
     iceMat: plastic("#fff3e0", 0.13),
     foamMat: new THREE.MeshStandardMaterial({ color: "#f8ead6", roughness: 0.42, side: THREE.DoubleSide }),
     creamMat: new THREE.MeshStandardMaterial({ color: "#fdf4e6", roughness: 0.4, side: THREE.DoubleSide }),
@@ -125,16 +167,72 @@ function Topping({ id, q }: { id: string; q: number }) {
   return <group ref={group}>{shards.map((g, i) => <instancedMesh key={i} args={[g, a.nutMat, per]} frustumCulled={false} />)}</group>;
 }
 
-function Ice({ q }: { q: number }) {
+const ICE = Array.from({ length: 17 }, (_, i) => {
+  const ang = i * 2.39996, y = 1.5 + 0.42 * ((i * 0.37) % 1), s = 0.72 + 0.5 * noise(i * 1.7, 4.5, 1.5);
+  return { ang, y, s, spin: [0.7 * Math.sin(i * 5), ang + 0.5 * Math.sin(i * 2), 1.4 * Math.cos(i * 3)] as const };
+});
+
+/** Black straw. On phones it is cut short so it stays below the price. */
+function Straw({ q, short }: { q: number; short: boolean }) {
   const a = useAssets(q);
-  const cubes = useMemo(() => Array.from({ length: 17 }, (_, i) => {
-    const ang = i * 2.39996, y = 1.5 + 0.42 * ((i * 0.37) % 1), s = 0.72 + 0.5 * noise(i * 1.7, 4.5, 1.5), r = geo.coldR(y) - 0.155 * s;
-    return { s, p: [Math.sin(ang) * r, y, Math.cos(ang) * r] as const, r: [0.7 * Math.sin(i * 5), ang + 0.5 * Math.sin(i * 2), 1.4 * Math.cos(i * 3)] as const };
-  }), []);
-  return cubes.map((c, i) => <mesh key={i} geometry={a.ice} material={a.iceMat} position={c.p} rotation={c.r} scale={c.s} renderOrder={2} />);
+  return <mesh geometry={a.straw} material={a.black} position={short ? [0.125, 2.49, -0.08] : [0.17, 2.66, -0.1]} scale-y={short ? 0.36 : 1} rotation={[-0.06, 0, -0.13]} />;
 }
 
-export function Cup({ drink, q }: { drink: Drink; q: number }) {
+const PILE = Array.from({ length: 44 }, (_, i) => {
+  const y = 0.13 + Math.floor(i / 9) * 0.1, r = Math.sqrt(hash(i, 1, 31)) * (geo.coldR(y) - 0.16), a = i * 2.39996 + hash(i, 2, 31);
+  return { x: Math.sin(a) * r, y, z: Math.cos(a) * r, late: hash(i, 3, 31) * 0.3 + (i / 44) * 0.3, r: [hash(i, 4, 31) * 6, hash(i, 5, 31) * 6] };
+});
+
+/** The one cup that drives the whole lap: hero, story, tunnel and menu card. Same parts as Cup, moved by scroll. */
+export function LapCup({ q, shortStraw }: { q: number; shortStraw: boolean }) {
+  const a = useAssets(q), lid = useRef<THREE.Group>(null), ice = useRef<THREE.Group>(null), beans = useRef<THREE.InstancedMesh>(null);
+  const liquid = useRef<THREE.Mesh>(null), pour = useRef<THREE.Mesh>(null), done = useRef(-1), o = useMemo(() => new THREE.Object3D(), []);
+  useFrame(() => {
+    const s = Math.min(9, Math.max(5, rig.s)); // nothing inside changes outside the story
+    if (s === done.current) return;
+    done.current = s;
+    const c = cupAt(s), u = a.lapLiquid.userData.u;
+    u.uLevel.value = c.level; u.uMilk.value = c.milk; u.uSyrup.value = c.syrup;
+    liquid.current!.visible = c.level > 0.05;
+    lid.current!.visible = c.lidUp < 1;
+    lid.current!.position.y = c.lidUp * 2.7; lid.current!.rotation.z = c.lidUp * 0.35;
+    ice.current!.visible = c.iceSize > 0;
+    ICE.forEach((k, i) => {
+      const t = Math.min(1, Math.max(0, c.iceDrop * 1.7 - (i / 17) * 0.7)), y = Math.min(k.y, c.level - 0.06) + 3.2 * (1 - t * t), size = k.s * c.iceSize;
+      const m = ice.current!.children[i], r = Math.max(0, geo.coldR(Math.min(y, 2.3)) - 0.155 * k.s) * (0.45 + 0.55 * t ** 6);
+      m.position.set(Math.sin(k.ang) * r, y, Math.cos(k.ang) * r); m.scale.setScalar(size); m.visible = size > 0.01 && (t > 0 || c.iceDrop >= 1);
+    });
+    beans.current!.visible = c.beansOn;
+    if (c.beansOn) {
+      PILE.forEach((b, i) => {
+        const t = Math.min(1, Math.max(0, (c.beans - b.late) / 0.4)), up = (1 - t * t) * 4;
+        o.position.set(b.x, b.y + up, b.z); o.rotation.set(b.r[0] + up * 2, b.r[1] + up, 0); o.scale.setScalar(0.135); o.updateMatrix(); beans.current!.setMatrixAt(i, o.matrix);
+      });
+      beans.current!.instanceMatrix.needsUpdate = true;
+    }
+    const p = c.pour, len = p ? p.tail - p.head : 0;
+    pour.current!.visible = len > 0.01;
+    if (p) { pour.current!.position.y = p.head + len / 2; pour.current!.scale.set(p.r, len, p.r); a.pourMat.color.set(p.color); }
+  });
+  return (
+    <group>
+      <mesh ref={liquid} geometry={a.liquidGeo} material={a.lapLiquid} />
+      <group ref={ice}>{ICE.map((k, i) => <mesh key={i} geometry={a.ice} material={a.iceMat} rotation={k.spin} renderOrder={2} />)}</group>
+      <instancedMesh ref={beans} args={[a.bean, a.beanMat, PILE.length]} frustumCulled={false} visible={false} />
+      <mesh ref={pour} geometry={a.pourGeo} material={a.pourMat} visible={false} />
+      <group ref={lid}><mesh geometry={a.lid} material={a.plastic} renderOrder={4} /><Straw q={q} short={shortStraw} /></group>
+      <mesh geometry={a.shell} material={a.plastic} renderOrder={3} />
+      <mesh geometry={a.coldLogo} material={a.printWhite} renderOrder={5} />
+    </group>
+  );
+}
+
+function Ice({ q }: { q: number }) {
+  const a = useAssets(q);
+  return ICE.map((k, i) => { const r = geo.coldR(k.y) - 0.155 * k.s; return <mesh key={i} geometry={a.ice} material={a.iceMat} position={[Math.sin(k.ang) * r, k.y, Math.cos(k.ang) * r]} rotation={k.spin} scale={k.s} renderOrder={2} />; });
+}
+
+export function Cup({ drink, q, shortStraw = false }: { drink: Drink; q: number; shortStraw?: boolean }) {
   const a = useAssets(q);
   if (drink.cup === "hot") {
     return (
@@ -156,7 +254,7 @@ export function Cup({ drink, q }: { drink: Drink; q: number }) {
       {foam ? <mesh geometry={a.foam} material={a.foamMat} /> : (
         <>
           <mesh geometry={a.lid} material={a.plastic} renderOrder={4} />
-          <mesh geometry={a.straw} material={a.black} position={[0.17, 2.66, -0.1]} rotation={[-0.06, 0, -0.13]} />
+          <Straw q={q} short={shortStraw} />
         </>
       )}
       <mesh geometry={a.shell} material={a.plastic} renderOrder={3} />

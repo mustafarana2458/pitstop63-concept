@@ -8,7 +8,7 @@ import { track, watchSettle } from "@/lib/scroller";
 import { useStore } from "@/lib/store";
 import { Hero } from "./Hero";
 import { Loader } from "./Loader";
-import { Logo } from "./Logo";
+import { Menu } from "./Menu";
 
 const Scene = dynamic(() => import("@/three/Scene"), { ssr: false });
 
@@ -34,13 +34,9 @@ export function Experience() {
   useEffect(() => { if (revealed) track.lenis?.start(); }, [revealed]);
 
   return (
-    <main>
+    <main className="[--h:max(100svh,34rem)]">
       <Hero scene={mobile === null ? null : <Scene mobile={mobile} />} />
-      {/* Temporary: gives the pin something to release into until the story section is approved. */}
-      <section className="flex min-h-[70svh] flex-col justify-end gap-6 bg-night px-[clamp(1.25rem,3vw,3rem)] py-[clamp(1.5rem,3vw,3rem)]">
-        <Logo className="h-auto w-[clamp(10rem,22vw,20rem)]" stripe="#b5a58e" />
-        <p className="text-base text-cream/80">Unofficial concept by Mustafa Rana</p>
-      </section>
+      <Menu />
       <Loader />
     </main>
   );
