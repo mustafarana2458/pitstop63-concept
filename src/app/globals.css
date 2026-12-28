@@ -44,6 +44,22 @@ body { font-family: var(--font-sans); color: var(--color-cream); overflow-x: cli
 /* Finish line on the leading edge of the menu */
 .checker { background: conic-gradient(var(--color-night) 25%, var(--color-cream) 0 50%, var(--color-night) 0 75%, var(--color-cream) 0) 0 0 / clamp(1.5rem, 3vw, 2.75rem) clamp(1.5rem, 3vw, 2.75rem); }
 
+.garage-title { font-size: min(16.5vw, 12svh); opacity: var(--lit, .14); }
+@media (min-width: 768px) { .garage-title { font-size: min(8.5vw, 19svh); white-space: nowrap; } }
+
+.visit-hours { font-size: 23.6vw; }
+.visit-hours span { display: block; }
+@media (min-width: 768px) { .visit-hours { font-size: 12.9vw; } .visit-hours span { display: inline; } }
+.signal { background: #2b1512; transition: background 200ms, box-shadow 200ms; }
+.signal[data-now="go"] { background: radial-gradient(circle at 50% 38%, #eaffd0, #7fd13b 35%, #3d8f12); box-shadow: 0 0 14px 2px rgb(127 209 59 / .55); }
+.signal[data-now="stop"] { background: radial-gradient(circle at 50% 38%, #ffd9c9, #ff5a3c 25%, #b60d02); box-shadow: 0 0 14px 2px rgb(255 43 23 / .45); }
+/* Not built yet: hazard stripes at the logo's angle */
+.soon { background: repeating-linear-gradient(127deg, transparent 0 2.2rem, rgb(75 46 42 / .13) 2.2rem 4.4rem), #c9bca7; }
+
+.finish { width: 15vw; transform: skewX(-20deg); background: conic-gradient(var(--color-cream) 25%, #2a1714 0 50%, var(--color-cream) 0 75%, #2a1714 0) 0 0 / 7.5vw 7.5vw; }
+.footer-mark svg { overflow: visible; }
+.footer-mark path { stroke: var(--color-night); stroke-width: 18; paint-order: stroke; } /* a clean dark edge over the checks */
+
 /* Colour change: the five logo stripes race across, the widest one paints the page. */
 .sweep { position: absolute; top: -5%; bottom: -5%; left: 0; width: 246vmax; display: flex; will-change: transform; visibility: hidden; }
 .sweep i { display: block; height: 100%; transform: skewX(-37deg); background: var(--sweep); margin-left: 5vmax; }

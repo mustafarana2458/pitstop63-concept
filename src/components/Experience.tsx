@@ -6,9 +6,12 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { track, watchSettle } from "@/lib/scroller";
 import { useStore } from "@/lib/store";
+import { Footer } from "./Footer";
+import { GarageSection } from "./GarageSection";
 import { Hero } from "./Hero";
 import { Loader } from "./Loader";
 import { Menu } from "./Menu";
+import { Visit } from "./Visit";
 
 const Scene = dynamic(() => import("@/three/Scene"), { ssr: false });
 
@@ -37,6 +40,9 @@ export function Experience() {
     <main className="[--h:max(100svh,34rem)]">
       <Hero scene={mobile === null ? null : <Scene mobile={mobile} />} />
       <Menu />
+      <GarageSection />
+      <Visit />
+      <Footer />
       <Loader />
     </main>
   );

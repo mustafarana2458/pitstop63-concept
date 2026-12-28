@@ -162,7 +162,7 @@ function Beans({ count, blurred, q }: { count: number; blurred: number; q: numbe
 }
 
 /** Watches real frame times once the intro is over, and steps quality down only if they are too long. */
-function Governor({ tier, onChange }: { tier: number; onChange: (step: 1 | -1) => void }) {
+export function Governor({ tier, onChange }: { tier: number; onChange: (step: 1 | -1) => void }) {
   const s = useRef({ n: 0, sum: 0, bad: 0, good: 0, wait: 90, retried: false });
   useFrame((_, dt) => {
     const c = s.current;

@@ -24,7 +24,7 @@ export function StoryWords() {
         <div className="story-word wide uppercase leading-[.95]"><Roll items={CHAPTERS.map((c) => c.word)} /></div>
         <div className="mt-4 hidden text-[clamp(1.25rem,1.9vw,2rem)] font-semibold leading-snug side:block"><Roll items={CHAPTERS.map((c) => c.line)} /></div>
       </div>
-      <div className="absolute inset-x-5 bottom-[13svh] text-[1.35rem] font-semibold leading-snug side:hidden"><Roll items={CHAPTERS.map((c) => c.line)} /></div>
+      <div className="absolute inset-x-[clamp(1.25rem,3vw,3rem)] bottom-[13svh] text-[1.35rem] font-semibold leading-snug side:hidden"><Roll items={CHAPTERS.map((c) => c.line)} /></div>
       <div data-brake className="story-brake wide invisible absolute inset-x-0 uppercase leading-[1.02] text-cream">
         <div>Brake for</div><div>the brew</div>
       </div>
