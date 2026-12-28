@@ -15,8 +15,8 @@ const go = async (screens, steps, gap) => { if (mobile) { const n = Math.ceil(Ma
 const jump = async (y) => { await p.evaluate((y) => scrollTo(0, y * document.querySelector("[data-stage]").clientHeight), y); await wait(1500); };
 await p.goto(url + "?probe", { waitUntil: "domcontentloaded" });
 await p.getByText("Skip intro").click(); await p.waitForFunction(() => !document.querySelector(".lamp")); await wait(2500);
-// Records the cup on every frame
-const record = () => p.evaluate(() => { window.__log = []; window.__on = true; const f = () => { const r = window.__rig; if (r.s > 5) window.__log.push([r.s, r.cup.x, r.cup.y, r.cup.k]); if (window.__on) requestAnimationFrame(f); }; requestAnimationFrame(f); });
+// Records the cup on every frame it is drawn (off screen it is paused)
+const record = () => p.evaluate(() => { window.__log = []; window.__on = true; const f = () => { const r = window.__rig; if (r.s > 5 && document.querySelector("[data-live]").dataset.live === "true") window.__log.push([r.s, r.cup.x, r.cup.y, r.cup.k]); if (window.__on) requestAnimationFrame(f); }; requestAnimationFrame(f); });
 const stop = () => p.evaluate(() => { window.__on = false; return window.__log; });
 const landed = () => p.evaluate(() => { const s = document.querySelector("[data-slot]").getBoundingClientRect(), st = document.querySelector("[data-stage]").getBoundingClientRect(), c = window.__rig.cup; return { dx: +(c.x - (s.left + s.width / 2)).toFixed(2), dy: +(c.y + st.top - (s.bottom - s.height * 0.05)).toFixed(2) }; });
 if (part === "motion") {
@@ -33,7 +33,7 @@ if (part === "motion") {
   const table = {}; for (const [s, x, y, k] of slow) table[Math.round(s * 50)] = [s, x, y, k];
   const check = (name, log) => { let worst = 0, n = 0, step = 0; log.forEach((r, i) => { const t = table[Math.round(r[0] * 50)]; if (t && Math.abs(t[0] - r[0]) < 0.003) { n++; worst = Math.max(worst, Math.hypot(t[1] - r[1], t[2] - r[2])); } if (i) step = Math.max(step, Math.hypot(r[1] - log[i - 1][1], r[2] - log[i - 1][2])); }); ok(name, log.length > 20 && worst < 14, `${log.length} frames, ${n} compared, worst difference ${worst.toFixed(1)}px, biggest move in one frame ${step.toFixed(0)}px`); };
   check("slow", slow); check("very fast backwards", back); check("very fast forwards", fast);
-  l = await landed(); ok("still exact after fast scrolling", Math.abs(l.dx) < 1 && Math.abs(l.dy) < 1, JSON.stringify(l));
+  await jump(13); l = await landed(); ok("still exact after fast scrolling", Math.abs(l.dx) < 1 && Math.abs(l.dy) < 1, JSON.stringify(l));
   await go(mobile ? 2 : 1.6, 6, 14); await wait(2200); const live = await p.evaluate(() => document.querySelector("[data-live]").dataset.live); const room = await p.evaluate(() => document.querySelector("[data-stage]").getBoundingClientRect().bottom);
   ok("3D paused once off screen", room > -160 || live === "false", `live ${live}, stage bottom ${Math.round(room)}`);
   await jump(13); ok("3D resumes", await p.evaluate(() => document.querySelector("[data-live]").dataset.live) === "true");

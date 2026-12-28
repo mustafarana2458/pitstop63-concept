@@ -103,6 +103,21 @@ async function straighten(scene: THREE.Object3D) {
   }
 }
 
+/** Larger calipers for the black car: each is stretched around its own wheel and toward the spokes, inside the rim. */
+function growCalipers(mesh: THREE.Mesh, scene: THREE.Object3D) {
+  if (mesh.userData.grown) return; mesh.userData.grown = true; scene.updateMatrixWorld(true);
+  const there = scene.matrixWorld.clone().invert().multiply(mesh.matrixWorld), back = there.clone().invert(), p = mesh.geometry.attributes.position, v = new THREE.Vector3(), out = new Float32Array(p.count * 3);
+  const wheel = (z: number) => (z > 0 ? 1.485 : -1.31), boxes = new Map<string, { a: number; b: number; x: number; y: number }>();
+  const polar = () => { const y = v.y - 0.38, z = v.z - wheel(v.z); return { key: `${v.x > 0}${v.z > 0}`, y, z, r: Math.hypot(y, z), t: Math.atan2(y, z) }; };
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(there); const q = polar(), b = boxes.get(q.key) ?? { a: 9, b: 0, x: 0, y: 0 }; b.a = Math.min(b.a, q.r); b.b = Math.max(b.b, q.r); b.x += Math.cos(q.t); b.y += Math.sin(q.t); boxes.set(q.key, b); }
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).applyMatrix4(there); const q = polar(), b = boxes.get(q.key)!, mid = Math.atan2(b.y, b.x), off = Math.atan2(Math.sin(q.t - mid), Math.cos(q.t - mid));
+    const r = 0.12 + ((q.r - b.a) / (b.b - b.a)) * 0.135, t = mid + off * 2.3;
+    v.set(v.x + Math.sign(v.x) * 0.035, 0.38 + Math.sin(t) * r, wheel(v.z) + Math.cos(t) * r).applyMatrix4(back).toArray(out, i * 3);
+  }
+  mesh.geometry.setAttribute("position", new THREE.BufferAttribute(out, 3)); mesh.geometry.computeBoundingSphere();
+}
+
 /** Matte black with dark wheels and red calipers, after the car that hangs in the cafe. `other` swaps in different paint (scripts/render-white-car.mjs). */
 export function paintCar(scene: THREE.Object3D, other: Record<string, (m: THREE.MeshStandardMaterial) => THREE.Material> = {}) {
   const std = (o: THREE.MeshStandardMaterialParameters, g?: number, outline?: number) => lit(new THREE.MeshStandardMaterial(o), g, true, outline);
@@ -117,7 +132,7 @@ export function paintCar(scene: THREE.Object3D, other: Record<string, (m: THREE.
     Tiretread: (m) => std({ color: "#0d0c0b", roughness: 0.88, normalMap: m.normalMap, normalScale: new THREE.Vector2(0.16, 0.16) }, 0.08, 0.12),
     Tireside: () => std({ color: "#0f0e0d", roughness: 0.8 }, 0.1, 0.12),
     Disc: () => std({ color: "#4a4642", metalness: 0.5, roughness: 0.55 }, 0.1),
-    Brake: (m) => std({ color: "#e01c0c", metalness: 0, roughness: 0.35, aoMap: m.aoMap }),
+    Brake: (m) => std({ color: new THREE.Color("#ff0d04").multiplyScalar(1.5), metalness: 0, roughness: 0.4, aoMap: m.aoMap, aoMapIntensity: 0.3 }), // brighter than paint can be, because it sits in the shade of the wheel
     Mirror: () => std({ color: "#c9c4bd", metalness: 1, roughness: 0.04 }),
     ...other,
   };
@@ -136,6 +151,7 @@ export function paintCar(scene: THREE.Object3D, other: Record<string, (m: THREE.
       if (old.name === "Signallight") old.emissiveIntensity = 0.15;
     }
     mesh.material = m;
+    if (old.name === "Brake" && !other.Brake) growCalipers(mesh, scene);
     if (/Interior|Floormat|Hardware|Dashboard/.test(old.name)) mesh.visible = false; // behind the dark glass, never seen
     mesh.layers.set(CAR);
     if (/Paint|Rim|Tire|Headlight|Glass/.test(old.name)) mesh.layers.enable(MIRRORED);

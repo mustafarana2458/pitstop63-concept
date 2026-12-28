@@ -29,18 +29,31 @@ function plastic(tint = "#ffffff", base = 0.07) {
   return m;
 }
 
-/** Ice, placed by instance matrices in the cup's own space. A cube near the wall is pressed into the thin gap between drink and wall, so its whole outline shows and it can never leave the cup. */
-function iceMaterial() {
-  const m = plastic("#fff3e0", 0.13), clear = m.onBeforeCompile;
-  m.onBeforeCompile = (s, r) => {
-    clear.call(m, s, r);
-    s.vertexShader = s.vertexShader.replace("#include <project_vertex>", `
+/**
+ * Ice, placed by instance matrices in the cup's own space. A cube near the wall is pressed into the thin gap between drink and wall, so it can never leave the cup.
+ * It takes its colour from the drink right around it, a little paler, and its lower half melts away into the coffee.
+ */
+function iceMaterial(map: THREE.Texture) {
+  const m = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.2, envMapIntensity: 0.55, transparent: true, depthWrite: false }), drink = { value: map };
+  m.onBeforeCompile = (s) => {
+    s.uniforms.drink = drink;
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vCup; varying float vUp;").replace("#include <project_vertex>", `
       vec4 mvPosition = instanceMatrix * vec4(transformed, 1.0);
       float inside = mix(${geo.COLD.r0.toFixed(3)}, ${geo.COLD.r1.toFixed(3)}, clamp(mvPosition.y / ${geo.COLD.h.toFixed(2)}, 0.0, 1.0)) - 0.005;
       float far = max(length(mvPosition.xz), 0.001), mid = length(instanceMatrix[3].xz), reach = 0.27 * length(instanceMatrix[0].xyz);
       float back = 1.0 - clamp((far - mid + reach) / (1.4 * reach + 0.0001), 0.0, 1.0), near = 1.0 - smoothstep(0.2, 0.34, inside - mid);
       mvPosition.xz *= mix(min(far, inside), inside - 0.2 * back * back * back, near) / far; mvPosition.y = max(mvPosition.y, 0.05);
+      vCup = mvPosition.xyz; vUp = (mvPosition.y - instanceMatrix[3].y) / (reach + 0.0001);
       mvPosition = modelViewMatrix * mvPosition; gl_Position = projectionMatrix * mvPosition;`);
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vCup; varying float vUp; uniform sampler2D drink;")
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        vec3 around = textureLod(drink, vec2(atan(vCup.x, vCup.z) / 6.28318 + vNormal.x * 0.012, vCup.y / ${geo.COLD.h.toFixed(2)} - 0.02 + vNormal.y * 0.015), 3.0).rgb;
+        diffuseColor.rgb = mix(around * 1.45 + vec3(0.05, 0.03, 0.012), vec3(0.82, 0.78, 0.72), smoothstep(2.0, 2.35, vCup.y)); // still clear while it falls`)
+      .replace("#include <emissivemap_fragment>", "totalEmissiveRadiance = diffuseColor.rgb * 0.24;")
+      .replace("#include <opaque_fragment>", `
+        float facing = abs(dot(normalize(normal), normalize(vViewPosition)));
+        diffuseColor.a = 0.5 * smoothstep(-0.75, 0.35, vUp) * smoothstep(0.02, 0.5, facing);
+        #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => "ice";
   return m;
@@ -137,7 +150,7 @@ async function buildAssets(q: number) {
     coatMat: { peanut: new THREE.MeshStandardMaterial({ color: "#8a5c36", roughness: 0.5 }), pistachio: new THREE.MeshStandardMaterial({ color: "#5f4a28", roughness: 0.5 }) } as Record<string, THREE.Material>,
     plastic: plastic(), printWhite: print(mask, "#ffffff", "#ffffff"), printMaroon: print(mask, "#f8f2ea", "#5f201b"), liquid, lapLiquid: lapLiquid((liquid["salted-caramel-latte"] as THREE.MeshStandardMaterial).map!),
     pourMat: new THREE.MeshStandardMaterial({ roughness: 0.3 }), beanMat: new THREE.MeshStandardMaterial({ color: "#4a2413", roughness: 0.36 }), bean: geo.bean(q * 0.7),
-    iceMat: iceMaterial(),
+    iceMat: Object.fromEntries(LIQUIDS.map((id) => [id, iceMaterial((liquid[id] as THREE.MeshStandardMaterial).map!)])) as Record<string, THREE.Material>,
     foamMat: new THREE.MeshStandardMaterial({ color: "#fffdf8", roughness: 0.55, emissive: "#fff8ea", emissiveIntensity: 0.26, side: THREE.DoubleSide }),
     creamMat: new THREE.MeshStandardMaterial({ color: "#fdf4e6", roughness: 0.4, side: THREE.DoubleSide }),
     paper: new THREE.MeshStandardMaterial({ color: "#ab9b8f", map: paper.shade, bumpMap: paper.grain, bumpScale: 0.4, roughness: 0.82, side: THREE.DoubleSide }),
@@ -210,8 +223,10 @@ function CoatedRim({ nut, q }: { nut: NutName; q: number }) {
   return <><mesh geometry={a.coat} material={a.coatMat[nut]} /><group ref={group}>{shards.map((g, i) => <instancedMesh key={i} args={[g, a.nutMat, per]} frustumCulled={false} />)}</group></>;
 }
 
+/** Height of the lowest cream or foam in each drink. Every cube, y below this line, keeps its top under it. */
+const LINE: Record<string, number> = { "sea-salt-vanilla-latte": 1.9, "cold-foam-americano": 2.0, "salted-caramel-latte": 1.76 }, LAP = "salted-caramel-latte";
 const ICE = Array.from({ length: 17 }, (_, i) => {
-  const ang = i * 2.39996, y = 1.7 + 0.24 * ((i * 0.37) % 1), s = 0.72 + 0.5 * noise(i * 1.7, 4.5, 1.5);
+  const ang = i * 2.39996, s = 0.66 + 0.34 * noise(i * 1.7, 4.5, 1.5), y = -0.24 * s - 0.17 * ((i * 0.37) % 1);
   return { ang, y, s, spin: [0.7 * Math.sin(i * 5), ang + 0.5 * Math.sin(i * 2), 1.4 * Math.cos(i * 3)] as const };
 });
 
@@ -246,7 +261,7 @@ export function LapCup({ q, shortStraw }: { q: number; shortStraw: boolean }) {
     lid.current!.position.y = c.lidUp * 2.7; lid.current!.rotation.z = c.lidUp * 0.35;
     ice.current!.visible = c.iceSize > 0;
     ICE.forEach((k, i) => {
-      const t = Math.min(1, Math.max(0, c.iceDrop * 1.7 - (i / 17) * 0.7)), y = Math.min(k.y, c.level - 0.06) + 3.2 * (1 - t * t), size = k.s * c.iceSize;
+      const t = Math.min(1, Math.max(0, c.iceDrop * 1.7 - (i / 17) * 0.7)), y = Math.min(LINE[LAP] + k.y, c.level - 0.06) + 3.2 * (1 - t * t), size = k.s * c.iceSize;
       const r = Math.max(0, geo.coldR(Math.min(y, 2.3)) - 0.155 * k.s) * (0.45 + 0.55 * t ** 6);
       setIce(ice.current!, i, y, r, t > 0 || c.iceDrop >= 1 ? size : 0);
     });
@@ -266,7 +281,7 @@ export function LapCup({ q, shortStraw }: { q: number; shortStraw: boolean }) {
   return (
     <group>
       <mesh ref={liquid} geometry={a.liquidGeo} material={a.lapLiquid} />
-      <instancedMesh ref={ice} args={[a.ice, a.iceMat, ICE.length]} frustumCulled={false} renderOrder={2} />
+      <instancedMesh ref={ice} args={[a.ice, a.iceMat[LAP], ICE.length]} frustumCulled={false} renderOrder={2} />
       <instancedMesh ref={beans} args={[a.bean, a.beanMat, PILE.length]} frustumCulled={false} visible={false} />
       <mesh ref={pour} geometry={a.pourGeo} material={a.pourMat} visible={false} />
       <group ref={lid}><mesh geometry={a.lid} material={a.plastic} renderOrder={4} /><Straw q={q} short={shortStraw} /></group>
@@ -276,10 +291,10 @@ export function LapCup({ q, shortStraw }: { q: number; shortStraw: boolean }) {
   );
 }
 
-function Ice({ q }: { q: number }) {
+function Ice({ id, q }: { id: string; q: number }) {
   const a = useAssets(q), ref = useRef<THREE.InstancedMesh>(null);
-  useLayoutEffect(() => { ICE.forEach((k, i) => setIce(ref.current!, i, k.y, geo.coldR(k.y) - 0.155 * k.s, k.s)); ref.current!.instanceMatrix.needsUpdate = true; }, [a]);
-  return <instancedMesh ref={ref} args={[a.ice, a.iceMat, ICE.length]} frustumCulled={false} renderOrder={2} />;
+  useLayoutEffect(() => { ICE.forEach((k, i) => { const y = LINE[id] + k.y; setIce(ref.current!, i, y, geo.coldR(y) - 0.155 * k.s, k.s); }); ref.current!.instanceMatrix.needsUpdate = true; }, [a, id]);
+  return <instancedMesh ref={ref} args={[a.ice, a.iceMat[id], ICE.length]} frustumCulled={false} renderOrder={2} />;
 }
 
 export function Cup({ drink, q, shortStraw = false }: { drink: Drink; q: number; shortStraw?: boolean }) {
@@ -302,7 +317,7 @@ export function Cup({ drink, q, shortStraw = false }: { drink: Drink; q: number;
   return (
     <group>
       <mesh geometry={a.liquidGeo} material={a.liquid[drink.id]} />
-      <Ice q={q} />
+      <Ice id={drink.id} q={q} />
       {foam ? <mesh geometry={a.foam} material={a.foamMat} /> : (
         <>
           <mesh geometry={a.lid} material={a.plastic} renderOrder={4} />

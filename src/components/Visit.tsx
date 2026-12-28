@@ -45,8 +45,9 @@ export function Visit() {
       </div>
       <p className="visit-hours wide mt-[clamp(1.5rem,4vw,3.5rem)] whitespace-nowrap uppercase leading-[.84]"><span>9 AM</span> <span>- 3 AM</span></p>
       <div className="mt-[clamp(2rem,5vw,4.5rem)] grid gap-3 md:grid-cols-[1.6fr_1fr]">
-        <div className="flex flex-col justify-between gap-10 bg-roast p-6 text-cream md:p-9">
-          <address className="wide text-[clamp(1.5rem,3.1vw,3rem)] uppercase not-italic leading-[1.02]">182 CCA-1,<br />DHA Phase 6,<br />Lahore</address>
+        <div className="@container flex flex-col justify-between gap-9 bg-roast p-6 text-cream md:p-9">
+          <address className="wide text-[clamp(1.75rem,3.5vw,3.4rem)] uppercase not-italic leading-[1.02]">182 CCA-1,<br />DHA Phase 6,<br />Lahore</address>
+          <p className="wide text-[12.4cqi] uppercase leading-[.92] md:whitespace-nowrap md:text-[8.4cqi]"><span className="max-md:block">Open</span> <span className="whitespace-nowrap">9 AM - 3 AM</span></p>
           <a href={MAPS} target="_blank" rel="noreferrer" className="tag label inline-flex min-h-14 items-center self-start bg-cream px-9 text-lg text-roast transition-colors hover:bg-white">Get directions</a>
         </div>
         <div className="flex flex-col">
