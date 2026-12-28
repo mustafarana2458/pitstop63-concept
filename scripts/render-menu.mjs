@@ -1,9 +1,9 @@
 // Renders the menu card pictures from the site's own 3D models into public/menu/*.webp.
-// Adds a temporary page, photographs it on a dev server, then removes the page. Usage: node scripts/render-menu.mjs
+// Adds a temporary page, photographs it on a dev server, then removes the page. Usage: node scripts/render-menu.mjs [ids, separated by commas] [url of a dev server that is already running]
 import { chromium } from "playwright-core";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-const DIR = "src/app/render", PORT = 3066;
+const DIR = "src/app/render", PORT = 3066, given = process.argv[3], url = given ?? `http://localhost:${PORT}`;
 mkdirSync(DIR, { recursive: true }); mkdirSync("public/menu", { recursive: true }); mkdirSync("shots/raw", { recursive: true });
 writeFileSync(`${DIR}/page.tsx`, `"use client";
 import dynamic from "next/dynamic";
@@ -69,17 +69,17 @@ export default function View() {
     </Canvas></div>;
 }
 `);
-const dev = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-p", String(PORT)], { stdio: "ignore" });
+const dev = given ? null : spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-p", String(PORT)], { stdio: "ignore" });
 let b;
 try {
-  for (let i = 0; ; i++) { try { await fetch(`http://localhost:${PORT}/render?id=toast`); break; } catch { if (i > 60) throw new Error("dev server did not start"); await new Promise((r) => setTimeout(r, 500)); } }
+  for (let i = 0; ; i++) { try { await fetch(`${url}/render?id=toast`); break; } catch { if (i > 60) throw new Error("dev server did not start"); await new Promise((r) => setTimeout(r, 500)); } }
   b = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-gpu", "--use-angle=d3d11", "--ignore-gpu-blocklist"] });
-  const ids = process.argv[2] ? [process.argv[2]] : ["sea-salt-vanilla-latte", "cold-foam-americano", "peanut-butter-hot-chocolate", "biscoff-hot-chocolate", "pistachio-white-chocolate", "salted-caramel-latte", "toast"];
+  const ids = process.argv[2] ? process.argv[2].split(",") : ["sea-salt-vanilla-latte", "cold-foam-americano", "peanut-butter-hot-chocolate", "biscoff-hot-chocolate", "pistachio-white-chocolate", "salted-caramel-latte", "toast"];
   const p = await b.newPage(); p.on("pageerror", (e) => console.log("ERR", e.message));
   for (const id of ids) {
     await p.setViewportSize(id === "toast" ? { width: 800, height: 600 } : { width: 600, height: 800 });
-    await p.goto(`http://localhost:${PORT}/render?id=${id}`); await p.waitForTimeout(3200);
+    await p.goto(`${url}/render?id=${id}`); await p.waitForTimeout(3200);
     await p.screenshot({ path: `shots/raw/${id}.png`, omitBackground: true });
     execFileSync("ffmpeg", ["-v", "error", "-y", "-i", `shots/raw/${id}.png`, "-c:v", "libwebp", "-quality", "84", `public/menu/${id}.webp`]);
   }
-} finally { await b?.close(); spawn("taskkill", ["/PID", String(dev.pid), "/T", "/F"], { stdio: "ignore" }); rmSync(DIR, { recursive: true, force: true }); }
+} finally { await b?.close(); if (dev) spawn("taskkill", ["/PID", String(dev.pid), "/T", "/F"], { stdio: "ignore" }); rmSync(DIR, { recursive: true, force: true }); }

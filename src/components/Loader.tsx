@@ -1,6 +1,7 @@
 "use client";
 import gsap from "gsap";
 import { useEffect, useRef, useState } from "react";
+import { introSeen, inView, isShort, restorePlace } from "@/lib/session";
 import { rig, useStore } from "@/lib/store";
 
 const DARK = "#120d0b", LIGHT = "#fdf2e3";
@@ -41,9 +42,25 @@ export function Loader() {
       gsap.to(rig, { entry: 0, duration: useStore.getState().reduced ? 0 : 1.35, ease: "power3.out" });
     };
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      set({ reduced: true });
+      set({ reduced: true }); introSeen();
       const tl = gsap.to(root.current, { opacity: 0, duration: 0.4, delay: 0.3, onStart: () => reveal(), onComplete: () => setDone(true) });
       return () => { tl.kill(); };
+    }
+
+    if (isShort()) {
+      // A refresh: no countdown and no flag. The page is already in place behind the cover, which lifts once the 3D in view has been drawn.
+      set({ short: true }); rig.entry = 0; setLit(5);
+      let fade: gsap.core.Tween | undefined, gone = false; const t0 = performance.now(), fonts = { ok: false };
+      void document.fonts.ready.then(() => { fonts.ok = true; });
+      const look = () => {
+        if (gone) return;
+        const st = useStore.getState(), see = inView(), late = performance.now() - t0;
+        if (late < 8000 && (!fonts.ok || late < 180 || (see.cups && !st.sceneReady) || (see.car && !st.garageReady && late < 2500))) { setTimeout(look, 40); return; }
+        restorePlace(); set({ revealed: true });
+        fade = gsap.to(root.current, { opacity: 0, duration: 0.28, delay: 0.05, ease: "power1.out", onComplete: () => setDone(true) });
+      };
+      look();
+      return () => { gone = true; fade?.kill(); };
     }
 
     const cv = flag.current!, g = cv.getContext("2d")!, n = { v: 0 }, f = { p: 0 };
@@ -53,7 +70,7 @@ export function Loader() {
 
     const go = () => {
       if (left) return;
-      left = true; unsub(); lights.kill();
+      left = true; introSeen(); unsub(); lights.kill();
       n.v = 63; if (count.current) count.current.textContent = "63";
       setLit(0); // lights out
       gsap.timeline({ delay: 0.12, onComplete: () => setDone(true) })
@@ -89,13 +106,13 @@ export function Loader() {
             ))}
           </div>
         </div>
-        <div className="absolute inset-x-[clamp(1.25rem,3vw,3rem)] bottom-[clamp(1.25rem,3vw,2.5rem)] flex items-end justify-between gap-6">
+        <div className="intro-full absolute inset-x-[clamp(1.25rem,3vw,3rem)] bottom-[clamp(1.25rem,3vw,2.5rem)] flex items-end justify-between gap-6">
           <p className="max-w-[12ch] pb-[.4em] text-[clamp(1.1rem,1.7vw,1.6rem)] font-semibold leading-tight text-cream/85">The original vision, rebrewed!</p>
           <span ref={count} aria-hidden className="wide block text-[clamp(8rem,25vw,24rem)] leading-[.72] tabular-nums text-cream">00</span>
         </div>
       </div>
       <canvas ref={flag} className="pointer-events-none absolute inset-0 size-full" aria-hidden />
-      <button onClick={() => finish.current()} className="label absolute right-[clamp(1.25rem,3vw,3rem)] top-[clamp(1rem,2vw,1.75rem)] min-h-11 px-2 text-sm text-cream/80 hover:text-cream">Skip intro</button>
+      <button onClick={() => finish.current()} className="intro-full label absolute right-[clamp(1.25rem,3vw,3rem)] top-[clamp(1rem,2vw,1.75rem)] min-h-11 px-2 text-sm text-cream/80 hover:text-cream">Skip intro</button>
       <p className="sr-only" role="status">Loading PitStop 63</p>
     </div>
   );

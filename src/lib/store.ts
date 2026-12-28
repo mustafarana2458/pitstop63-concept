@@ -10,6 +10,8 @@ export const rig = {
   slot: { x: 0, y: 0, h: 0 },
   /** Where the cup really is, for the tests: base in stage pixels, and scale. */
   cup: { x: 0, y: 0, k: 0 },
+  /** Top of the drink name, as a part of the stage height. Measured on large screens, 0 elsewhere. */
+  name: 0,
   /** Extra offset used once, when the cups drive in after the flag. */
   entry: 3.4,
 };
@@ -17,9 +19,10 @@ export const rig = {
 type State = {
   index: number; // nearest drink, for labels and assistive tech
   sceneReady: boolean; revealed: boolean; sound: boolean; reduced: boolean; panel: boolean; // full menu open
+  short: boolean; garageReady: boolean; // the very short intro after a refresh; the car has been drawn
   set: (s: Partial<Omit<State, "set">>) => void;
 };
 export const useStore = create<State>((set) => ({
-  index: 0, sceneReady: false, revealed: false, sound: false, reduced: false, panel: false,
+  index: 0, sceneReady: false, revealed: false, sound: false, reduced: false, panel: false, short: false, garageReady: false,
   set: (s) => set(s),
 }));

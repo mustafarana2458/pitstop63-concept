@@ -21,7 +21,7 @@ export function Footer() {
     else window.scrollTo(0, 0);
   };
   return (
-    <footer ref={root} className="relative overflow-hidden bg-night text-cream">
+    <footer ref={root} id="end" className="relative overflow-hidden bg-night text-cream">
       <div className="relative py-[clamp(4rem,11vw,10rem)]">
         <div aria-hidden className="finish absolute inset-y-0 left-[58%]" />
         <div ref={mark} className="footer-mark relative px-[3vw]"><Logo variant="line" className="h-auto w-full" stripe="#c4482a" /></div>

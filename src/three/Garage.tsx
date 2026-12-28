@@ -5,6 +5,7 @@ import { Suspense, use, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { resting } from "@/lib/quiet";
 import { useStore } from "@/lib/store";
 import { Governor } from "./Scene";
 
@@ -81,15 +82,16 @@ export function lit<T extends THREE.MeshStandardMaterial>(m: T, gloss = 1, car =
 }
 
 let model: Promise<GLTF> | null = null;
-export const loadCar = () => (model ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync("/car/car.glb").then((g) => { straighten(g.scene); return g; }));
+const pause = () => new Promise<void>((r) => setTimeout(r));
+export const loadCar = () => (model ??= (MeshoptDecoder.useWorkers?.(1), new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync("/car/car.glb").then(async (g) => { await straighten(g.scene); return g; })));
 
 /** The model comes with its front wheels turned 30 degrees. Straight, like the real car, they show the rims and the red calipers. */
-function straighten(scene: THREE.Object3D) {
+async function straighten(scene: THREE.Object3D) {
   const turn = new THREE.Matrix4(), v = new THREE.Vector3(), n = new THREE.Vector3(), spin = new THREE.Matrix3(), side = [-1, 1].map((k) => new THREE.Matrix4().makeTranslation(k * 0.976, 0, 1.485).multiply(turn.makeRotationY(Math.PI / 6)).multiply(new THREE.Matrix4().makeTranslation(k * -0.976, 0, -1.485)));
   spin.setFromMatrix4(turn); scene.updateMatrixWorld(true);
-  scene.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (!mesh.isMesh || !/^(Tire|Rim|Disc|Brake$)/.test((mesh.material as THREE.Material).name)) return;
+  const wheels: THREE.Mesh[] = []; scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && /^(Tire|Rim|Disc|Brake$)/.test((m.material as THREE.Material).name)) wheels.push(m); });
+  for (const mesh of wheels) {
+    await pause(); // one part at a time, so no frame waits for it
     const g = mesh.geometry, p = g.attributes.position, q = g.attributes.normal, there = mesh.matrixWorld, back = there.clone().invert(), out = new THREE.Matrix3().getNormalMatrix(there), home = new THREE.Matrix3().getNormalMatrix(back);
     const P = new Float32Array(p.count * 3), N = new Float32Array(p.count * 3);
     for (let i = 0; i < p.count; i++) {
@@ -98,7 +100,7 @@ function straighten(scene: THREE.Object3D) {
       v.applyMatrix4(back).toArray(P, i * 3); n.toArray(N, i * 3);
     }
     g.setAttribute("position", new THREE.BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.BufferAttribute(N, 3)); g.computeBoundingSphere();
-  });
+  }
 }
 
 /** Matte black with dark wheels and red calipers, after the car that hangs in the cafe. `other` swaps in different paint (scripts/render-white-car.mjs). */
@@ -306,8 +308,8 @@ function Room({ lamp }: { lamp: React.RefObject<THREE.DirectionalLight | null> }
         if (mirrorOn > 0.) { // the car, blurred. The mirror sits a little high so its image falls inside the frame
           vec3 m3 = cameraPosition + (p - cameraPosition) * (${MIRROR_Y.toFixed(2)} - cameraPosition.y) / (${FLOOR.toFixed(2)} - cameraPosition.y);
           vec4 k = mirrorAt * vec4(m3, 1.); vec2 uvm = k.xy / k.w;
-          vec3 m = vec3(0.); for (int i = 0; i < 5; i++) { float a = float(i) * 2.4, q = sqrt((float(i) + .5) / 5.); m += texture2D(mirror, uvm + vec2(cos(a) * .008, sin(a) * .022) * q, 1.).rgb; }
-          col += mirrorOn * pow(m / 5., vec3(2.2)) * (.32 + .38 * tile);
+          vec3 m = vec3(0.); float all = 0.; for (int i = 0; i < 9; i++) { float a = float(i) * 2.4, q = sqrt((float(i) + .5) / 9.), k9 = 1. - .7 * q; m += k9 * min(texture2D(mirror, uvm + vec2(cos(a) * .022, sin(a) * .06) * q, 3.2).rgb, vec3(.34)); all += k9; }
+          col += mirrorOn * pow(m / all, vec3(2.)) * (.34 + .1 * tile) * (1. - smoothstep(.6, 4.2, p.z)); // very soft, and fading out toward the heading
         }
         gl_FragColor = vec4(gammaOut(col * smoothstep(9., 4., length(p.xz)) * smoothstep(7.8, 3.6, p.z)), 1.);
       }`,
@@ -386,13 +388,14 @@ type Layers = ReturnType<typeof useLayers>;
 
 const CORNERS = [-1.3, 1.3].flatMap((x) => [-0.02, 1.17].flatMap((y) => [-1.96, 2.44].map((z) => new THREE.Vector3(x, y, z).add(SEAT))));
 
-function Painter({ layers, every, sharp }: { layers: Layers; every: number; sharp: number }) {
+/** While warming up, only one part of the picture is drawn per frame: 1 room, 2 car, 3 mirror, 4 everything together. */
+function Painter({ layers, every, sharp, part }: { layers: Layers; every: number; sharp: number; part: React.RefObject<number> }) {
   const mem = useRef({ n: 0, lights: "", w: 0, h: 0, k: 0, boxW: 0, boxH: 0 }), v = useMemo(() => new THREE.Vector3(), []), px = useMemo(() => new THREE.Vector2(), []);
   useEffect(() => () => { layers.room.dispose(); layers.car.dispose(); layers.mirror.dispose(); }, [layers]);
   useFrame(({ gl, scene, camera }) => {
     const c = camera as THREE.PerspectiveCamera, m = mem.current, { room, car, low, near } = layers;
     gl.getDrawingBufferSize(px); const W = px.x, H = px.y, body = L.body, cw = Math.round(W * sharp), ch = Math.round(H * sharp); m.n++; // cw, ch: the screen in the car's own pixels
-    if (!body) { gl.setClearColor("#050302", 1); gl.clear(); return; }
+    const only = part.current; if (!body || !only) return; // still being prepared
     // where the car is on screen
     let x0 = 1, x1 = -1, y0 = 1, y1 = -1; body.updateWorldMatrix(true, false);
     for (const p of CORNERS) { v.copy(p).applyMatrix4(body.matrixWorld).project(c); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
@@ -403,23 +406,26 @@ function Painter({ layers, every, sharp }: { layers: Layers; every: number; shar
     }
     gl.autoClear = true;
     const lights = [L.strip.value, ...L.tubes.value, L.head.value].map((x) => x.toFixed(2)).join();
-    if (lights !== m.lights && (m.n % 3 === 1 || m.lights === "")) { // at most every third frame while a lamp flickers
+    if (only !== 2 && only !== 3 && lights !== m.lights && (m.n % 3 === 1 || m.lights === "")) { // at most every third frame while a lamp flickers
       m.lights = lights; c.layers.set(ROOM); gl.setClearColor("#050302", 1); gl.setRenderTarget(room); gl.render(scene, c); c.layers.set(0);
     }
+    if (only === 1) { gl.setRenderTarget(null); return; }
     const left = Math.round(((x0 + x1) / 4 + 0.5) * cw - m.boxW / 2), bottom = Math.round(((y0 + y1) / 4 + 0.5) * ch - m.boxH / 2); // whole pixels, so the image does not swim
     near.position.copy(c.position); near.quaternion.copy(c.quaternion); near.fov = c.fov; near.aspect = c.aspect; near.near = c.near; near.far = c.far;
     near.setViewOffset(cw, ch, left, ch - bottom - m.boxH, m.boxW, m.boxH); near.updateMatrixWorld();
-    gl.setClearColor(0, 0); gl.setRenderTarget(car); gl.render(scene, near);
+    gl.setClearColor(0, 0); if (only !== 3) { gl.setRenderTarget(car); gl.render(scene, near); }
     (layers.carQuad.material as THREE.ShaderMaterial).uniforms.box.value.set(left / cw, bottom / ch, m.boxW / cw, m.boxH / ch);
     // the car again from below the floor: small, every few frames, blurred by the floor shader
     L.mirrorOn.value = 1;
-    if (m.n % every === 0) {
+    if (only === 2) { gl.setRenderTarget(null); return; }
+    if (only === 3 || m.n % every === 0) {
       c.getWorldDirection(v); low.fov = c.fov; low.aspect = c.aspect; low.near = c.near; low.far = c.far; low.updateProjectionMatrix();
       low.position.set(c.position.x, 2 * MIRROR_Y - c.position.y, c.position.z); low.lookAt(low.position.x + v.x, low.position.y - v.y, low.position.z + v.z); low.updateMatrixWorld();
       L.mirrorAt.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(low.projectionMatrix).multiply(low.matrixWorldInverse);
       gl.setRenderTarget(layers.mirror); gl.render(scene, low);
     }
-    gl.setRenderTarget(null); gl.setClearColor("#050302", 1); gl.render(scene, c);
+    gl.setRenderTarget(null); if (only === 3) return;
+    gl.setClearColor("#050302", 1); gl.render(scene, c);
   }, 1); // a priority above zero hands drawing over to this function
   return <><primitive object={layers.roomQuad} /><primitive object={layers.carQuad} /></>;
 }
@@ -449,26 +455,39 @@ function Switches({ section, ready }: { section: React.RefObject<HTMLElement | n
 }
 
 /**
- * Nothing is drawn until every shader is compiled, which the driver does in the background, and the textures are uploaded one per frame.
- * Drawing straight away froze the page for more than two seconds.
+ * Gets everything ready long before the garage is on screen, in small slices: one shader, texture or layer at a time, each in its own frame
+ * and only while the page is resting. If the visitor is almost there already, it no longer waits for a rest.
  */
-function WarmUp({ flag, stage, view, onReady }: { view: Layers; flag: React.RefObject<boolean>; stage: React.RefObject<THREE.Group | null>; onReady: () => void }) {
-  const { gl, scene, camera } = useThree(), step = useRef(0), textures = useRef<THREE.Texture[]>([]);
+function WarmUp({ flag, part, stage, view, section, onReady }: { view: Layers; flag: React.RefObject<boolean>; part: React.RefObject<number>; section: React.RefObject<HTMLElement | null>; stage: React.RefObject<THREE.Group | null>; onReady: () => void }) {
+  const { gl, scene, camera } = useThree(), jobs = useRef<(() => void)[] | null>(null), busy = useRef(0), wait = useRef(0), done = useRef(false);
   useFrame(() => {
-    if (step.current === 0 && scene.environment) {
-      step.current = 1;
-      const all = new Set<THREE.Texture>();
-      stage.current!.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; for (const t of [m?.map, m?.aoMap, m?.normalMap, m?.emissiveMap, m?.metalnessMap, m?.roughnessMap]) if (t) all.add(t); });
-      textures.current = [...all];
-      // what goes straight to the screen, then everything drawn into a layer
-      const top: Promise<unknown>[] = []; stage.current!.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.layers.isEnabled(0)) top.push(gl.compileAsync(o, camera, scene)); });
-      view.near.layers.enableAll(); gl.setRenderTarget(view.car); const main = Promise.all(top), second = gl.compileAsync(scene, view.near); gl.setRenderTarget(null); view.near.layers.set(CAR);
-      void Promise.all([main, second]).catch(() => {}).then(() => { step.current = 2; });
-    } else if (step.current === 2) {
-      const t = textures.current.pop();
-      if (t) return gl.initTexture(t);
-      step.current = 3; stage.current!.visible = true;
-    } else if (step.current >= 3 && step.current < 6 && ++step.current === 6) { flag.current = true; onReady(); }
+    if (done.current || !scene.environment || !L.body) return;
+    if (!resting() && section.current!.getBoundingClientRect().top > innerHeight * 1.4) return;
+    if (!jobs.current) {
+      const textures = new Set<THREE.Texture>(), seen = new Set<THREE.Material>(), list: (() => void)[] = [];
+      const compile = (o: THREE.Object3D, layered: boolean) => () => {
+        busy.current++; if (layered) { view.near.layers.enableAll(); gl.setRenderTarget(view.car); }
+        void gl.compileAsync(o, layered ? view.near : camera, scene).catch(() => {}).then(() => { busy.current--; });
+        if (layered) { gl.setRenderTarget(null); view.near.layers.set(CAR); }
+      };
+      stage.current!.traverse((o) => {
+        const mesh = o as THREE.Mesh; if (!mesh.isMesh) return; const m = mesh.material as THREE.MeshStandardMaterial; if (seen.has(m)) return; seen.add(m);
+        for (const t of [m.map, m.aoMap, m.normalMap, m.emissiveMap, m.metalnessMap, m.roughnessMap]) if (t) textures.add(t);
+        list.push(compile(o, !o.layers.isEnabled(0)));
+      });
+      for (const o of [view.roomQuad, view.carQuad]) list.push(compile(o, false));
+      for (const t of textures) list.push(() => gl.initTexture(t));
+      for (const k of [1, 2, 3, 4]) list.push(() => { stage.current!.visible = true; part.current = k; });
+      jobs.current = list; return;
+    }
+    // Refreshed inside the garage: the page is still covered, so there is nothing to keep smooth
+    if (!useStore.getState().revealed) while (jobs.current.length > 4) jobs.current.shift()!();
+    if (part.current && part.current < 4) { part.current = 0; wait.current = 2; return; } // that part was drawn in the last frame
+    if (wait.current-- > 0) return;
+    const late = section.current!.getBoundingClientRect().top < innerHeight; // already on screen: a dark room hurts more than a busy frame
+    if (jobs.current.length <= 4 && busy.current) return; // shaders link in the background
+    if (jobs.current.length) { let n = late && jobs.current.length > 4 ? Math.min(4, jobs.current.length - 4) : 1; while (n--) jobs.current.shift()!(); wait.current = late ? 0 : 1; return; }
+    done.current = true; part.current = 5; flag.current = true; onReady();
   });
   return null;
 }
@@ -484,7 +503,7 @@ function Eye({ portrait }: { portrait: boolean }) {
 }
 
 export default function Garage({ section, live, mobile }: { section: React.RefObject<HTMLElement | null>; live: boolean; mobile: boolean }) {
-  const [tier, setTier] = useState(0), [shown, setShown] = useState(false), ready = useRef(false), stage = useRef<THREE.Group>(null), lamp = useRef<THREE.DirectionalLight>(null);
+  const [tier, setTier] = useState(0), [shown, setShown] = useState(false), ready = useRef(false), part = useRef(0), stage = useRef<THREE.Group>(null), lamp = useRef<THREE.DirectionalLight>(null);
   const [portrait, setPortrait] = useState(() => innerWidth < innerHeight);
   useEffect(() => { const f = () => setPortrait(innerWidth < innerHeight); addEventListener("resize", f); return () => removeEventListener("resize", f); }, []);
   const view = useLayers();
@@ -495,7 +514,7 @@ export default function Garage({ section, live, mobile }: { section: React.RefOb
   return (
     <div className="size-full transition-opacity duration-700" data-garage-live={live} data-garage-ready={shown} data-garage-tier={tier} style={{ opacity: shown ? 1 : 0 }}>
       {/* resize: by default the canvas waits for scrolling to stop before it appears */}
-      <Canvas resize={{ scroll: false, debounce: 0 }} dpr={dpr} frameloop={live ? "always" : "never"} camera={{ fov: 28, near: 0.5, far: 40, position: [0, 0, 10] }}
+      <Canvas resize={{ scroll: false, debounce: 0 }} dpr={dpr} frameloop={live || !shown ? "always" : "never"} onCreated={({ gl }) => { gl.debug.checkShaderErrors = process.env.NODE_ENV !== "production"; }} camera={{ fov: 28, near: 0.5, far: 40, position: [0, 0, 10] }}
         gl={{ antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "high-performance", toneMapping: THREE.NoToneMapping }}>
         {shown && <Governor tier={tier} onChange={(n) => setTier((t) => Math.min(3, Math.max(0, t + n)))} />}
         <Environment frames={1} resolution={128}>
@@ -512,8 +531,8 @@ export default function Garage({ section, live, mobile }: { section: React.RefOb
         <Suspense fallback={null}>
           <group ref={stage} visible={false}><Room lamp={lamp} /><HangingCar portrait={portrait} /></group>
           <directionalLight ref={lamp} position={[1.5, 5, 6]} color="#fff0dc" onUpdate={(l) => l.layers.enableAll()} />
-          <Painter layers={view} every={tier === 0 ? 3 : 8} sharp={sharp} />
-          <WarmUp flag={ready} stage={stage} view={view} onReady={() => setShown(true)} />
+          <Painter layers={view} every={tier === 0 ? 3 : 8} sharp={sharp} part={part} />
+          <WarmUp flag={ready} part={part} section={section} stage={stage} view={view} onReady={() => { setShown(true); useStore.getState().set({ garageReady: true }); }} />
         </Suspense>
       </Canvas>
     </div>

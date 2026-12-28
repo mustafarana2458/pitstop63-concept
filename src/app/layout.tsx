@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo, Urbanist } from "next/font/google";
+import { INTRO_SCRIPT } from "@/lib/session";
 import "./globals.css";
 
 const display = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo", display: "swap" });
@@ -22,8 +23,8 @@ export const viewport: Viewport = { themeColor: "#120d0b", width: "device-width"
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${display.variable} ${text.variable}`}>
-      <body>{children}</body>
+    <html lang="en" suppressHydrationWarning className={`${display.variable} ${text.variable}`}>
+      <body><script dangerouslySetInnerHTML={{ __html: INTRO_SCRIPT }} />{children}</body>
     </html>
   );
 }

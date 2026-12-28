@@ -30,7 +30,7 @@ function Roll({ items, className = "" }: { items: ReactNode[]; className?: strin
 }
 
 export function Hero({ scene }: { scene: ReactNode }) {
-  const { index, revealed, reduced, sound, set } = useStore();
+  const { index, revealed, reduced, short, sound, set } = useStore();
   const [hint, setHint] = useState(true);
   const outer = useRef<HTMLElement>(null), root = useRef<HTMLDivElement>(null);
   const base = useRef<HTMLDivElement>(null), sweep = useRef<HTMLDivElement>(null), prefix = useRef<HTMLDivElement>(null);
@@ -84,6 +84,8 @@ export function Hero({ scene }: { scene: ReactNode }) {
       W = box.clientWidth; H = box.clientHeight;
       prefix.current!.style.width = "";
       widths = runs.map((el) => el.getBoundingClientRect().width);
+      const name = R.querySelector<HTMLElement>("[data-roll-group]")!;
+      rig.name = innerWidth >= 1440 && W >= H ? (name.getBoundingClientRect().top - name.closest(".sticky")!.getBoundingClientRect().top) / H : 0;
       track.top = st.start; track.step = H; last = -1;
     };
     ScrollTrigger.addEventListener("refresh", measure);
@@ -120,10 +122,10 @@ export function Hero({ scene }: { scene: ReactNode }) {
   useLayoutEffect(() => {
     const els = outer.current!.querySelectorAll("[data-intro]");
     if (!revealed) { gsap.set(els, { yPercent: 112 }); return; }
-    if (reduced) { gsap.set(els, { yPercent: 0 }); return; }
+    if (reduced || short) { gsap.set(els, { yPercent: 0 }); return; }
     const tw = gsap.to(els, { yPercent: 0, duration: 0.8, stagger: 0.06, delay: 0.25, ease: "power4.out" });
     return () => { tw.kill(); };
-  }, [revealed, reduced]);
+  }, [revealed, reduced, short]);
 
   /* Keys move the scroll by whole drinks and chapters while the stage is pinned */
   useEffect(() => {
@@ -219,8 +221,8 @@ export function Hero({ scene }: { scene: ReactNode }) {
           <a href="https://www.instagram.com/pitstopcoffeee/" target="_blank" rel="noreferrer" aria-label="PitStop 63 on Instagram, @pitstopcoffeee" className="block py-2" style={tint("tl")}>
             <Logo variant="line" className="h-auto w-[clamp(9.5rem,16vw,15rem)]" stripe="var(--accent)" />
           </a>
-          <p data-address className="ml-auto mr-6 hidden text-base font-semibold md:block" style={tint("tr")}>182 CCA-1, DHA Phase 6, Lahore. Open 9 AM - 3 AM</p>
-          <button aria-pressed={sound} onClick={() => { set({ sound: !sound }); setIdle(!sound); }} className="label flex min-h-11 items-center gap-2.5 text-sm" style={tint("tr")}>
+          <p data-address className="ml-auto mr-6 hidden text-base font-semibold md:block min-[1440px]:text-lg min-[1536px]:text-[1.2rem]" style={tint("tr")}>182 CCA-1, DHA Phase 6, Lahore. Open 9 AM - 3 AM</p>
+          <button aria-pressed={sound} onClick={() => { set({ sound: !sound }); setIdle(!sound); }} className="label flex min-h-11 items-center gap-2.5 text-sm min-[1440px]:text-base min-[1536px]:text-[1.08rem]" style={tint("tr")}>
             <span className="flex h-4 items-end gap-[3px]" aria-hidden>
               {[0.45, 1, 0.65, 0.85].map((h, i) => <i key={i} className="block w-[3px] origin-bottom -skew-x-[20deg] bg-current transition-transform duration-300" style={{ height: "100%", transform: `scaleY(${sound ? h : 0.18})` }} />)}
             </span>

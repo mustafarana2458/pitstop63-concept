@@ -78,5 +78,10 @@ body { font-family: var(--font-sans); color: var(--color-cream); overflow-x: cli
 @media (prefers-reduced-motion: no-preference) { .scroll-cue { animation: cue 1.5s ease-in-out infinite; } }
 @keyframes cue { 0%, 100% { transform: translateY(-2px); } 50% { transform: translateY(4px); } }
 
-.lamp { background: radial-gradient(circle at 50% 40%, #2b1512, #160907 70%); box-shadow: inset 0 2px 6px #000; transition: background 90ms, box-shadow 90ms; }
-.lamp[data-on="true"] { background: radial-gradient(circle at 50% 38%, #ffd9c9 0%, #ff5a3c 22%, #ff2b17 52%, #b60d02 100%); box-shadow: 0 0 34px 6px rgb(255 43 23 / 0.55), 0 0 110px 30px rgb(255 43 23 / 0.28); }
+.lamp { position: relative; background: radial-gradient(circle at 50% 40%, #2b1512, #160907 70%); box-shadow: inset 0 2px 6px #000; transition: background 90ms; }
+.lamp[data-on="true"] { background: radial-gradient(circle at 50% 38%, #ffd9c9 0%, #ff5a3c 22%, #ff2b17 52%, #b60d02 100%); box-shadow: none; }
+/* The glow lies over the whole gantry. As a shadow it was cut off square by the next lamp housing. */
+.lamp::after { content: ""; position: absolute; z-index: 1; inset: -230%; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity 90ms;
+  background: radial-gradient(closest-side, transparent 17%, rgb(255 43 23 / .42) 18%, rgb(255 43 23 / .25) 24%, rgb(255 43 23 / .135) 33%, rgb(255 43 23 / .066) 45%, rgb(255 43 23 / .026) 60%, rgb(255 43 23 / .007) 78%, transparent); }
+.lamp[data-on="true"]::after { opacity: 1; }
+html[data-intro="short"] .intro-full { display: none; }

@@ -5,6 +5,7 @@ import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type R
 import * as THREE from "three";
 import { DRINKS, LAST } from "@/lib/drinks";
 import { BRAKE, END, FINISH, span } from "@/lib/lap";
+import { resting } from "@/lib/quiet";
 import { rig, useStore } from "@/lib/store";
 import { Cup, LapCup } from "./Cup";
 import { Tunnel } from "./Tunnel";
@@ -19,6 +20,18 @@ const wrap = (d: number) => ((((d + 3) % 6) + 6) % 6) - 3;
 
 const lerp = THREE.MathUtils.lerp, TAU = Math.PI * 2;
 const view = (w: number, h: number) => (w / h < 0.8 ? { z: 13.4, look: 0.98 } : { z: 11.2, look: 0.84 });
+
+/**
+ * On large screens the line-up grows until its kerb nearly meets the drink name, as long as the straw stays on screen.
+ * It is a plain zoom and shift of the picture, and it has gone again before the last cup starts its lap, so nothing jumps.
+ */
+const STRAW = 0.022, KERB = 0.703; // top and bottom of the line-up in the unscaled picture
+function frame(lap: number) {
+  if (!rig.name) return { zoom: 1, shift: 0 };
+  const floor = Math.max(KERB, rig.name - 0.022), wide = innerWidth / innerHeight, full = Math.min(wide > 1.7 ? 0.6 * wide : 1.08, 1.12, Math.max(1, (floor - 0.012) / (KERB - STRAW))), on = 1 - span(lap, LAST, LAST + 0.75);
+  const zoom = 1 + (full - 1) * on, sit = (0.5 + (KERB - 0.5) * full) - floor; // where the kerb would be, against where it should be
+  return { zoom, shift: sit * on };
+}
 
 /** Where the cup must stand, in 3D, to fill the slot in its menu card. Solved with the camera at rest. */
 function useLanding() {
@@ -161,27 +174,40 @@ function Beans({ count, blurred, q }: { count: number; blurred: number; q: numbe
   );
 }
 
-/** Watches real frame times once the intro is over, and steps quality down only if they are too long. */
+/** Watches real frame times once the intro is over, and steps quality down only if they are too long. Changing the canvas size costs a frame or more, so it waits for a pause in scrolling. */
 export function Governor({ tier, onChange }: { tier: number; onChange: (step: 1 | -1) => void }) {
-  const s = useRef({ n: 0, sum: 0, bad: 0, good: 0, wait: 90, retried: false });
+  const s = useRef({ n: 0, sum: 0, bad: 0, good: 0, wait: 90, retried: false, next: 0 as 0 | 1 | -1 });
   useFrame((_, dt) => {
     const c = s.current;
     if (!useStore.getState().revealed || dt > 0.2) return;
+    if (c.next && resting()) { const n = c.next; c.next = 0; c.wait = 30; onChange(n); return; }
     if (c.wait > 0) { c.wait--; return; }
     c.n++; c.sum += dt;
     if (c.n < 45) return;
-    const slow = c.sum / c.n > 0.0195; // under about 51 fps
+    const slow = c.sum / c.n > 0.0195, crawling = c.sum / c.n > 0.034; // under about 51 fps
     c.bad = slow ? c.bad + 1 : 0; c.good = slow ? 0 : c.good + 1;
     c.n = c.sum = 0;
     // A short hiccup is ignored. If the slowdown was temporary, sharpness is restored once.
-    if (c.bad >= 3) { c.bad = 0; c.wait = 30; onChange(1); }
-    else if (tier > 0 && !c.retried && c.good >= 8) { c.good = 0; c.wait = 30; c.retried = true; onChange(-1); }
+    if (c.bad >= 3) { c.bad = 0; if (crawling) { c.next = 0; c.wait = 30; onChange(1); } else c.next = 1; }
+    else if (tier > 0 && !c.retried && c.good >= 8) { c.good = 0; c.retried = true; c.next = -1; }
+    else if (c.next === 1 && c.good >= 3) c.next = 0; // it recovered by itself
   });
   return null;
 }
 
+/** Draws the picture. Once the cup is parked in its card and the page scrolls on, every third frame is enough: the canvas moves with the page, and the garage gets the time. */
+function Draw() {
+  const last = useRef({ n: 0, s: -1 });
+  useFrame(({ gl, scene, camera }) => {
+    const l = last.current, parked = rig.s >= END && l.s === rig.s && !resting(); l.s = rig.s;
+    if (parked && ++l.n % 3) return;
+    gl.render(scene, camera);
+  }, 1);
+  return null;
+}
+
 function CameraRig() {
-  const { camera, size } = useThree(), drift = useRef({ x: 0, y: 0 });
+  const { camera, size } = useThree(), drift = useRef({ x: 0, y: 0 }), framed = useRef("");
   useFrame((_, dt) => {
     const cam = camera as THREE.PerspectiveCamera, v = view(size.width, size.height), k = 1 - Math.exp(-Math.min(dt, 0.1) * 4), d = drift.current;
     const calm = useStore.getState().reduced ? 0 : 1;
@@ -190,6 +216,12 @@ function CameraRig() {
     const free = 1 - span(rig.s, BRAKE, END - 0.05); // no drift once landed, so the cup stays exactly in its card
     cam.position.set(d.x * free, 1.95 + d.y * free, v.z);
     cam.lookAt(0, v.look, 0);
+    const f = frame(rig.s), key = `${f.zoom.toFixed(5)} ${f.shift.toFixed(5)} ${size.width} ${size.height}`;
+    if (key !== framed.current) {
+      framed.current = key; cam.zoom = f.zoom;
+      if (f.shift) cam.setViewOffset(size.width, size.height, 0, f.shift * size.height, size.width, size.height); else cam.clearViewOffset();
+      cam.updateProjectionMatrix();
+    }
   });
   return null;
 }
@@ -237,7 +269,7 @@ export default function Scene({ mobile }: { mobile: boolean }) {
   const [tier, setTier] = useState(0);
   const full = mobile ? Math.min(2, window.devicePixelRatio) : Math.min(2, Math.max(1.5, window.devicePixelRatio));
   const dpr = [full, Math.max(1, full * 0.84), Math.max(1, full * 0.68), Math.max(0.8, full * 0.55)][tier];
-  const [visible, setVisible] = useState(true), wrap = useRef<HTMLDivElement>(null), panel = useStore((st) => st.panel);
+  const [visible, setVisible] = useState(true), wrap = useRef<HTMLDivElement>(null), panel = useStore((st) => st.panel), ready = useStore((st) => st.sceneReady); // drawn once even if a refresh lands further down
   const [shortStraw, setShort] = useState(() => matchMedia("(max-width: 767px)").matches);
   const q = mobile ? 0.7 : 1;
 
@@ -257,14 +289,16 @@ export default function Scene({ mobile }: { mobile: boolean }) {
   return (
     <div ref={wrap} className="size-full" data-tier={tier} data-live={visible && !panel}>
     <Canvas
-      dpr={dpr} frameloop={visible && !panel ? "always" : "never"}
+      dpr={dpr} frameloop={(visible || !ready) && !panel ? "always" : "never"}
       camera={{ fov: 27, near: 1, far: 40, position: [0, 1.95, 11.2] }}
       gl={{ alpha: true, antialias: true, powerPreference: "high-performance", toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 1.02 }}
+      onCreated={({ gl }) => { gl.debug.checkShaderErrors = process.env.NODE_ENV !== "production"; }}
       style={{ pointerEvents: "none" }}
     >
       <Governor tier={tier} onChange={(n) => setTier((t) => Math.min(3, Math.max(0, t + n)))} />
       <Lights resolution={mobile ? 128 : 256} />
       <CameraRig />
+      <Draw />
       <Suspense fallback={null}>
         <Precompiled>
           <Track mobile={mobile} />

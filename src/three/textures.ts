@@ -25,45 +25,78 @@ const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] 
 /* ---------- liquids: v is height in the cup, 0 to 1 ---------- */
 type Paint = (v: number, cx: number, cz: number) => RGB;
 const C = {
-  cream: hex("#f6e6cd"), milk: hex("#efe3d2"), vanilla: hex("#e8bd84"), espresso: hex("#a9500f"), amber: hex("#c46a1c"),
-  drizzle: hex("#b4540e"), cola: hex("#6b1c0b"), colaDeep: hex("#350b04"), colaGlow: hex("#9a3411"), syrup: hex("#b0702a"), caramel: hex("#93510d"),
+  cream: hex("#f8ead8"), milk: hex("#efe4d8"), vanilla: hex("#efcba2"), latte: hex("#c08a55"), coffee: hex("#8c4b22"), dark: hex("#6f3413"),
+  foam: hex("#fcf5ea"), cola: hex("#6b1c0b"), colaDeep: hex("#350b04"), colaGlow: hex("#9a3411"), syrup: hex("#b88a56"), gold: hex("#c08546"), caramel: hex("#8a4f1c"),
 };
-export const LIQUIDS: Record<string, Paint> = {
+const LIQUID: Record<string, Paint> = {
   "sea-salt-vanilla-latte": (v, x, z) => {
-    const n = fbm(x * 2 + 5, v * 3, z * 2);
-    let c = mix(C.vanilla, C.amber, ss(0.28, 0.5, v + (n - 0.5) * 0.28));
-    c = mix(c, C.espresso, ss(0.5, 0.74, v + (n - 0.5) * 0.2));
-    c = mix(c, C.cream, ss(0.79, 0.825, v + (n - 0.5) * 0.07));
-    // Caramel smeared inside the wall: broad soft washes with a few darker runs.
-    const wash = noise(x * 2.2 + 9, v * 2.4 + x * 0.8, z * 2.2), run = noise(x * 7 + 2, v * 0.6, z * 7);
-    c = mix(c, C.amber, ss(0.5, 0.85, wash) * ss(0.78, 0.92, v) * 0.22);
-    return mix(c, C.amber, ss(0.6, 0.68, run) * ss(0.82 + 0.1 * noise(x * 6, 3, z * 6), 0.99, v) * 0.6);
+    const n = fbm(x * 2 + 5, v * 3, z * 2), m = fbm(x * 4 + 1, v * 5, z * 4);
+    let c = mix(C.vanilla, C.latte, ss(0.24, 0.46, v + (n - 0.5) * 0.22));
+    c = mix(c, C.coffee, ss(0.4, 0.62, v + (n - 0.5) * 0.24));
+    c = mix(c, C.dark, ss(0.56, 0.7, v + (m - 0.5) * 0.3) * 0.6);
+    c = mix(c, C.latte, ss(0.7, 0.8, v + (m - 0.5) * 0.22) * 0.55); // cream clouding into the coffee
+    return mix(c, C.cream, ss(0.785, 0.83, v + (m - 0.5) * 0.09));
   },
   "cold-foam-americano": (v, x, z) => {
     const n = fbm(x * 1.6, v * 2.2, z * 1.6);
     let c = mix(C.colaDeep, C.cola, ss(0, 0.55, v + (n - 0.5) * 0.4));
     c = mix(c, C.colaGlow, ss(0.62, 0.84, v + (n - 0.5) * 0.3) * 0.75);
-    return mix(c, C.cream, ss(0.835, 0.85, v + (n - 0.5) * 0.05));
+    return mix(c, C.foam, ss(0.835, 0.85, v + (n - 0.5) * 0.05));
   },
   "salted-caramel-latte": (v, x, z) => {
-    // Vertical streaks: caramel bleeding down into milk.
-    const streak = fbm(x * 5 + 3, v * 1.1, z * 5);
-    const n = fbm(x * 2, v * 3 + 4, z * 2);
-    let c = mix(C.syrup, C.milk, ss(0.045, 0.085, v + (n - 0.5) * 0.03));
-    c = mix(c, C.syrup, ss(0.36, 0.52, v + (streak - 0.5) * 0.62));
-    c = mix(c, C.caramel, ss(0.5, 0.74, v + (streak - 0.5) * 0.5));
-    c = mix(c, C.milk, ss(0.62, 0.66, streak) * ss(0.4, 0.55, v) * 0.55);
-    c = mix(c, C.cream, ss(0.815, 0.84, v + (n - 0.5) * 0.05));
-    const drip = ss(0.56, 0.62, noise(x * 6 + 20, 1, z * 6)) * ss(0.8 + 0.14 * noise(x * 6, 7, z * 6), 0.985, v);
-    return mix(c, C.drizzle, drip * 0.9);
+    // Coffee hangs in the milk in soft tongues, wispy above and below
+    const bend = (noise(x * 3, v * 5, z * 3) - 0.5) * 0.5, tongue = fbm(x * 5 + 3 + bend, v * 1.5, z * 5 + bend), n = fbm(x * 2.4, v * 3 + 4, z * 2.4);
+    const low = ss(0.33, 0.5, v + (tongue - 0.5) * 0.52), high = 1 - ss(0.71, 0.79, v + (tongue - 0.5) * 0.3);
+    let c = mix(C.syrup, C.milk, ss(0.05, 0.09, v + (n - 0.5) * 0.03));
+    c = mix(c, mix(C.gold, C.caramel, ss(0.46, 0.66, v + (n - 0.5) * 0.4)), low * high);
+    c = mix(c, C.milk, ss(0.6, 0.7, fbm(x * 7 + 9 + bend, v * 2.2, z * 7)) * low * high * 0.6);
+    return mix(c, C.cream, ss(0.76, 0.84, v));
   },
 };
 
-export function liquidTexture(paint: Paint, w = 512, h = 192) {
-  const cv = document.createElement("canvas");
-  cv.width = w; cv.height = h;
-  const g = cv.getContext("2d")!;
-  const img = g.createImageData(w, h);
+/* What sticks to the inside of the wall is drawn as crisp strokes over the soft liquid. a is the angle from the front, v the height. */
+type Pen = { g: CanvasRenderingContext2D; x: (a: number) => number; y: (v: number) => number };
+const OVER: Record<string, (p: Pen) => void> = {
+  // Caramel smeared round the top: broad thin washes, then a web of darker strings
+  "sea-salt-vanilla-latte": ({ g, x, y }) => {
+    const heavy = (a: number) => 0.4 + 0.6 * Math.exp(-(((a + 0.3) / 1) ** 4)); // most of it on the front left, like the photo
+    // Marbled: thin sheets of caramel dragged along the plastic, with darker, thicker edges and strings where it gathered
+    const W = 800, T = 84, cv = document.createElement("canvas"); cv.width = W; cv.height = T; const c = cv.getContext("2d")!, img = c.createImageData(W, T);
+    for (let i = 0; i < W; i++) {
+      const a = (i / W) * Math.PI * 2, X = Math.sin(a), Z = Math.cos(a), h = heavy(a > Math.PI ? a - Math.PI * 2 : a);
+      for (let j = 0; j < T; j++) {
+        const d = j / T, wx = (noise(X * 3 + 7, d * 3, Z * 3) - 0.5) * 1.5, wy = (noise(X * 3 + 1, d * 3 + 9, Z * 3 + 5) - 0.5) * 1.3;
+        const f = fbm(X * 4.2 + wx + d * 0.7, d * 1.5 + wy, Z * 4.2 + wx), g2 = fbm(X * 8 + wx * 1.8 + 3 - d, d * 2.4 + wy * 1.6, Z * 8 + wx * 1.8);
+        const low = 1 - ss(0.45 + 0.5 * h, 0.62 + 0.55 * h, d + (g2 - 0.5) * 0.5), sheet = ss(0.48, 0.58, f + (h - 0.62) * 0.3 - d * 0.05), edge = 1 - ss(0, 0.05, Math.abs(f + (h - 0.62) * 0.3 - d * 0.05 - 0.53)), str = 1 - ss(0, 0.045, Math.abs(g2 - 0.5));
+        const thick = Math.min(1, edge * 0.8 + str * 0.75 * h + sheet * ss(0.52, 0.66, g2) * 0.7), alpha = Math.min(0.95, sheet * 0.5 + thick * 0.75) * low * (1 - ss(0.72, 0.95, d)), k = (j * W + i) * 4, p = mix([212, 142, 72], [146, 74, 22], thick);
+        img.data[k] = p[0]; img.data[k + 1] = p[1]; img.data[k + 2] = p[2]; img.data[k + 3] = alpha * 255;
+      }
+    }
+    c.putImageData(img, 0, 0); g.drawImage(cv, x(0), y(1), x(Math.PI * 2) - x(0), y(1 - 0.27) - y(1));
+  },
+  // Thin glossy runs from the rim, each with its own length and a rounder end, and a few dark crumbs in the cream
+  "salted-caramel-latte": ({ g, x, y }) => {
+    const band = g.createLinearGradient(0, y(1), 0, y(0.93)); band.addColorStop(0, "rgba(176,108,50,.5)"); band.addColorStop(1, "rgba(200,130,60,0)"); g.fillStyle = band; g.fillRect(0, 0, 1e4, y(0.9));
+    [[-0.84, 0.105, 6], [-0.6, 0.045, 3], [-0.2, 0.065, 3.4], [0.3, 0.13, 5.6], [0.44, 0.05, 2.8], [0.74, 0.1, 6.4], [1.12, 0.06, 3], [1.5, 0.11, 4], [2.1, 0.08, 5], [2.7, 0.12, 4], [-1.3, 0.07, 3.4], [-1.9, 0.12, 4.6], [-2.6, 0.06, 3]].forEach(([a, len, w], i) => {
+      const n = 14, wob = (k: number) => x(a) + Math.sin(k * 5 + i * 2) * 1.6, half = (k: number) => w * (1.5 - 1.05 * ss(0, 0.35, k) + 0.5 * ss(0.62, 0.92, k)), side = (s: number, k: number): [number, number] => [wob(k) + s * half(k), y(1 - len * k)];
+      const path = () => { g.beginPath(); g.moveTo(...side(-1, 0)); for (let j = 1; j <= n; j++) g.lineTo(...side(-1, j / n)); g.arc(wob(1), y(1 - len), half(1), Math.PI, 0, true); for (let j = n; j >= 0; j--) g.lineTo(...side(1, j / n)); g.closePath(); };
+      const body = g.createLinearGradient(x(a) - w, 0, x(a) + w, 0); body.addColorStop(0, "#8a430e"); body.addColorStop(0.45, "#bf6a20"); body.addColorStop(1, "#8f470f");
+      path(); g.fillStyle = body; g.fill();
+      g.strokeStyle = "rgba(255,224,170,.85)"; g.lineWidth = Math.max(1, w * 0.3); g.lineCap = "round"; g.beginPath(); g.moveTo(wob(0.3) - w * 0.25, y(1 - len * 0.3)); g.lineTo(wob(0.9) - w * 0.25, y(1 - len * 0.9)); g.stroke();
+    });
+    for (let i = 0; i < 26; i++) {
+      const a = -Math.PI + ((i * 0.618 + 0.1) % 1) * Math.PI * 2, v = 0.765 + hash(i, 2, 61) * 0.105, r = 1.8 + hash(i, 3, 61) ** 2 * 4.6;
+      g.fillStyle = i % 4 === 3 ? "rgba(150,88,36,.75)" : `rgba(${44 + hash(i, 4, 61) * 26},${24 + hash(i, 4, 61) * 12},14,.92)`;
+      g.beginPath(); g.ellipse(x(a), y(v), r * 1.2, r * (0.6 + 0.35 * hash(i, 5, 61)), hash(i, 6, 61) * 3, 0, 7); g.fill();
+    }
+  },
+};
+export const LIQUIDS = Object.keys(LIQUID);
+
+export function liquidTexture(id: string, w = 320, h = 120) {
+  const paint = LIQUID[id], cv = document.createElement("canvas"), base = document.createElement("canvas"), K = 3.2; // the liquid is soft, so it is worked out small; only the strokes need the pixels
+  base.width = w; base.height = h; cv.width = w * K; cv.height = h * K;
+  const b = base.getContext("2d")!, img = b.createImageData(w, h);
   for (let i = 0; i < w; i++) {
     const a = (i / w) * Math.PI * 2, x = Math.sin(a), z = Math.cos(a); // sampled on a circle, so there is no seam
     for (let j = 0; j < h; j++) {
@@ -71,9 +104,12 @@ export function liquidTexture(paint: Paint, w = 512, h = 192) {
       img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; img.data[k + 3] = 255;
     }
   }
-  g.putImageData(img, 0, 0);
+  b.putImageData(img, 0, 0);
+  const g = cv.getContext("2d")!; g.imageSmoothingQuality = "high"; g.drawImage(base, 0, 0, w * K, h * K);
+  // The front of the cup is the seam of the texture, so strokes are drawn on both sides of it
+  for (const turn of [0, 1]) OVER[id]?.({ g, x: (a) => (a / (Math.PI * 2) + turn) * w * K, y: (v) => (1 - v) * h * K });
   const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4;
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
   return t;
 }
 

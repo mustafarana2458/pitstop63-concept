@@ -102,17 +102,23 @@ export function whippedCream(q: number) {
   return mergeGeometries(parts)!.translate(0, HOT.h - 0.03, 0);
 }
 
-/** Thick foam that sits proud of the rim and runs over it. */
+/** Runs of foam over the rim: angle, length, half width. Blunt ends, so each one hangs as a round drop. */
+const RUNS = [[0.32, 0.2, 0.11], [0.62, 0.06, 0.14], [-0.5, 0.07, 0.2], [1.36, 0.13, 0.27], [-1.3, 0.08, 0.22], [2.3, 0.14, 0.15], [-2.4, 0.17, 0.14], [3.05, 0.07, 0.2]];
+
+/** Thick foam that sits proud of the rim and rolls over it. The edge curls back under itself, so it is round from every side. */
 export function foamCap(q: number) {
-  return surface(Math.round(26 * q), Math.round(96 * q), (t, a) => {
-    const s = Math.sin(a), c = Math.cos(a), n = noise(s * 1.7 * t + 4, 2, c * 1.7 * t) - 0.5 + (noise(s * 5 * t, 6, c * 5 * t) - 0.5) * 0.35;
-    if (t < 0.7) {
-      const k = t / 0.7;
-      return [s * k * 0.85, 2.44 + 0.17 * (1 - k ** 4) + n * 0.09 * (1 - k * 0.6), c * k * 0.85];
+  return surface(Math.round(50 * q), Math.round(200 * q), (t, a) => {
+    const s = Math.sin(a), c = Math.cos(a);
+    if (t < 0.62) {
+      const k = t / 0.62, x = s * k, z = c * k, n = (noise(x * 2.1 + 4, 2, z * 2.1) - 0.5) * 0.17 + (noise(x * 5 + 1, 6, z * 5) - 0.5) * 0.06;
+      return [x * 0.85, 2.44 + 0.13 * (1 - k ** 4) + (n + 0.08 * Math.exp(-((x + 0.22) ** 2 + z * z) * 7)) * (1 - k ** 4), z * 0.85];
     }
-    const k = (t - 0.7) / 0.3, drip = 0.13 + 0.24 * Math.pow(noise(s * 2.6, 9, c * 2.6), 2.2);
-    const r = 0.85 + Math.sin(k * Math.PI) * 0.055 - k * 0.055;
-    return [s * r, 2.44 - drip * k, c * r];
+    const tuck = Math.max(0, (t - 0.92) / 0.08), f = Math.min(1, (t - 0.62) / 0.3) * Math.PI; // the last bit folds back in to the cup, so no gap shows behind it
+    let run = 0; for (const [at, len, w] of RUNS) { const d = Math.abs(Math.atan2(Math.sin(a - at), Math.cos(a - at))); run += len * Math.exp(-((d / w) ** 3.6)); }
+    const y = 2.44 - (0.1 + 0.035 * noise(s * 2 + 5, 9, c * 2) + run) * (1 - Math.cos(f)) / 2;
+    const down = THREE.MathUtils.smoothstep(2.36 - y, 0, 0.14), wall = lerp(0.85, coldR(y) + 0.03, down); // below the rim it hugs the cup
+    const r = wall + (0.045 + 0.012 * noise(s * 3 + 2, 4, c * 3)) * Math.sin(f) ** 0.8 - (f > Math.PI / 2 ? 0.012 * (1 - Math.sin(f)) : 0), R = lerp(r, coldR(y) - 0.01, tuck);
+    return [s * R, y + 0.025 * tuck, c * R];
   });
 }
 
@@ -165,8 +171,8 @@ export function biscuit(q: number) {
  * A shard of crushed nut: a lumpy kernel, broken along a few soft planes.
  * Broken faces are pale flesh, the outside keeps some skin; both are baked as vertex colours.
  */
-export function nutShard(seed: number, flesh: string, skin: string) {
-  let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, 2);
+export function nutShard(seed: number, flesh: string, skin: string, detail = 2) {
+  let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, detail);
   g.deleteAttribute("uv"); g.deleteAttribute("normal"); g = mergeVertices(g, 1e-3);
   const p = g.attributes.position, v = new THREE.Vector3(), col: number[] = [], c = new THREE.Color(), F = new THREE.Color(flesh), S = new THREE.Color(skin);
   const cuts = [0, 1, 2, 3].map((k) => ({ off: 0.3 + 0.3 * noise(seed * 3.1, k * 2.7, 4.5), n: new THREE.Vector3(noise(seed * 1.7, k * 5.3, 1.5) - 0.5, noise(seed * 2.9, k * 3.3, 2.5) - 0.5, noise(seed * 4.1, k * 4.7, 3.5) - 0.5).normalize() }));
@@ -181,20 +187,50 @@ export function nutShard(seed: number, flesh: string, skin: string) {
     p.setXYZ(i, v.x, v.y * 0.72, v.z * 0.86);
   }
   g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  if (detail < 2) g = g.toNonIndexed(); // flat faces: chopped, not rolled
   g.computeVertexNormals();
   return g;
 }
 
+/** Outline of the sticky coat around a dipped rim, from the inner lip, over the edge and down onto the cup. */
+const COAT = [V(0.735, 1.985), V(0.785, 2.006), V(0.832, 1.988), V(0.848, 1.95), V(0.838, 1.9), V(0.802, 1.856), V(hotR(1.835) + 0.004, 1.835)];
+export const rimCoat = (seg: number) => lathe([...COAT].reverse(), seg, HOT.h);
+/** Places for chopped nuts on that coat, packed all the way round, with a few that slid a little further down the wall. */
+export function coatSeats(count: number): Seat[] {
+  const seats: Seat[] = [], steps = COAT.length - 1;
+  for (let i = 0; i < count; i++) {
+    const a = i * 2.399963 + hash(i, 1, 41) * 0.3; if (Math.cos(a) < -0.55) continue; // never faces the camera
+    const u = 0.15 + ((i * 0.7548777 + hash(i, 2, 41) * 0.12) % 1) * (steps - 0.16), k = Math.min(steps - 1, Math.floor(u)), A = COAT[k], B = COAT[k + 1], t = u - k;
+    let r = lerp(A.x, B.x, t), y = lerp(A.y, B.y, t), nr = A.y - B.y, ny = B.x - A.x; const slid = hash(i, 3, 41) > 0.93;
+    if (slid) { y = 1.835 - 0.045 * hash(i, 4, 41); r = hotR(y); nr = 1; ny = 0; }
+    const l = Math.hypot(nr, ny) || 1; nr /= l; ny /= l;
+    seats.push({ p: new THREE.Vector3(Math.sin(a) * r, y, Math.cos(a) * r), n: new THREE.Vector3(Math.sin(a) * nr, ny, Math.cos(a) * nr), r });
+  }
+  return seats;
+}
+
 export type Seat = { p: THREE.Vector3; n: THREE.Vector3; r: number };
-/** Finds where crumbs land by dropping rays onto the cream, so every piece rests on a surface inside the rim. */
-export function creamSeats(cream: THREE.BufferGeometry, from: number, to: number, count: number): Seat[] {
-  const mesh = new THREE.Mesh(cream, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0), seats: Seat[] = [];
-  for (let i = from; i < to; i++) {
+/** Finds where crumbs land by dropping them straight down onto the cream, so every piece rests on a surface inside the rim. Triangles are sorted into a grid seen from above, so each drop looks at a handful of them. */
+export function creamSeats(cream: THREE.BufferGeometry, count: number): Seat[] {
+  const p = cream.attributes.position.array, nn = cream.attributes.normal.array, ix = cream.index!.array, N = 48, W = 1, cells: number[][] = Array.from({ length: N * N }, () => []), seats: Seat[] = [];
+  const cell = (v: number) => Math.min(N - 1, Math.max(0, Math.floor(((v + W) / (2 * W)) * N)));
+  for (let t = 0; t < ix.length; t += 3) {
+    const a = ix[t] * 3, b = ix[t + 1] * 3, c = ix[t + 2] * 3;
+    const x0 = cell(Math.min(p[a], p[b], p[c])), x1 = cell(Math.max(p[a], p[b], p[c])), z0 = cell(Math.min(p[a + 2], p[b + 2], p[c + 2])), z1 = cell(Math.max(p[a + 2], p[b + 2], p[c + 2]));
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) cells[z * N + x].push(t);
+  }
+  for (let i = 0; i < count; i++) {
     const ring = i < count * 0.7;
-    const r = ring ? 0.61 + 0.13 * Math.sqrt(hash(i, 1, 6)) : Math.sqrt(hash(i, 3, 6)) * 0.6, a = hash(i, 2, 6) * TAU;
-    ray.set(new THREE.Vector3(Math.sin(a) * r, 4, Math.cos(a) * r), down);
-    const hit = ray.intersectObject(mesh)[0];
-    if (hit) { const n = hit.normal!.clone(); if (n.y < 0) n.negate(); seats.push({ p: hit.point.clone(), n, r }); }
+    const r = ring ? 0.61 + 0.13 * Math.sqrt(hash(i, 1, 6)) : Math.sqrt(hash(i, 3, 6)) * 0.6, an = hash(i, 2, 6) * TAU, x = Math.sin(an) * r, z = Math.cos(an) * r;
+    let top = -Infinity, n: THREE.Vector3 | null = null;
+    for (const t of cells[cell(z) * N + cell(x)]) {
+      const a = ix[t] * 3, b = ix[t + 1] * 3, c = ix[t + 2] * 3, d = (p[b + 2] - p[c + 2]) * (p[a] - p[c]) + (p[c] - p[b]) * (p[a + 2] - p[c + 2]); if (!d) continue;
+      const u = ((p[b + 2] - p[c + 2]) * (x - p[c]) + (p[c] - p[b]) * (z - p[c + 2])) / d, v = ((p[c + 2] - p[a + 2]) * (x - p[c]) + (p[a] - p[c]) * (z - p[c + 2])) / d, w = 1 - u - v;
+      if (u < 0 || v < 0 || w < 0) continue;
+      const y = u * p[a + 1] + v * p[b + 1] + w * p[c + 1]; if (y <= top) continue;
+      top = y; n = new THREE.Vector3(u * nn[a] + v * nn[b] + w * nn[c], u * nn[a + 1] + v * nn[b + 1] + w * nn[c + 1], u * nn[a + 2] + v * nn[b + 2] + w * nn[c + 2]);
+    }
+    if (n) { if (n.y < 0) n.negate(); seats.push({ p: new THREE.Vector3(x, top, z), n: n.normalize(), r }); }
   }
   return seats;
 }
