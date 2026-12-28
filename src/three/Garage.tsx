@@ -14,14 +14,14 @@ export const STRIP = -0.3, TUBES = [0.12, 0.36, 0.6, 0.84, 1.08], HEADLIGHTS = 1
 const TUBE_X = [-3.6, -1.8, 0, 1.8, 3.6], ROOF = 2.62, FLOOR = -1.95, MIRROR_Y = -1.02, WALL = -3.4;
 const SLOPE = -0.5; // the stairs, and roughly the car, fall at this angle
 
-const SEAT = new THREE.Vector3(0, -0.35, -0.24); // puts the car's middle on the swing point
+export const SEAT = new THREE.Vector3(0, -0.35, -0.24); // puts the car's middle on the swing point
 
 /* Points on this model, found once by dropping rays on the body: where the cables meet the metal, and the two headlights */
-const HOOKS = [[-0.62, 0.875, 1.35], [0.62, 0.875, 1.35], [-0.6, 1.052, -1.25], [0.6, 1.052, -1.25]].map((p) => new THREE.Vector3(...p));
+export const HOOKS = [[-0.62, 0.875, 1.35], [0.62, 0.875, 1.35], [-0.6, 1.052, -1.25], [0.6, 1.052, -1.25]].map((p) => new THREE.Vector3(...p));
 const HEADS = [[-0.646, 0.652, 2.183], [0.646, 0.652, 2.183]].map((p) => new THREE.Vector3(...p));
 
 /* Shared by every surface: how bright each light is now */
-const L = { tubes: { value: [0, 0, 0, 0, 0] }, strip: { value: 0 }, head: { value: 0 }, car: { value: new THREE.Vector2() },
+export const L = { tubes: { value: [0, 0, 0, 0, 0] }, strip: { value: 0 }, head: { value: 0 }, car: { value: new THREE.Vector2() },
   lift: { value: 0 }, lamps: { value: [new THREE.Vector3(), new THREE.Vector3()] }, mirror: { value: null as THREE.Texture | null }, mirrorAt: { value: new THREE.Matrix4() }, mirrorOn: { value: 0 }, body: null as THREE.Group | null };
 
 /**
@@ -52,12 +52,12 @@ const TUBE_GLSL = `
     return sum;
   }`;
 
-function lit<T extends THREE.MeshStandardMaterial>(m: T, gloss = 1, car = false) {
+export function lit<T extends THREE.MeshStandardMaterial>(m: T, gloss = 1, car = false, outline = 0) {
   const coat = (m as unknown as THREE.MeshPhysicalMaterial).clearcoat > 0;
   m.onBeforeCompile = (s) => {
-    s.uniforms.tubes = L.tubes; s.uniforms.gloss = { value: gloss }; s.uniforms.lift = L.lift;
+    s.uniforms.tubes = L.tubes; s.uniforms.gloss = { value: gloss }; s.uniforms.lift = L.lift; s.uniforms.outline = { value: outline };
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vW;").replace("#include <project_vertex>", "#include <project_vertex>\n vW = (modelMatrix * vec4(transformed, 1.0)).xyz;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vW; uniform float gloss, lift;${TUBE_GLSL}${FINISH}`)
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\nvarying vec3 vW; uniform float gloss, lift, outline;${TUBE_GLSL}${FINISH}`)
       .replace("#include <opaque_fragment>", `
         vec3 eye = normalize(vViewPosition); float nv = clamp(dot(normal, eye), 0.0, 1.0), rim = pow(1.0 - nv, 5.0);
         vec3 bounce = inverseTransformDirection(reflect(-eye, normal), viewMatrix);
@@ -68,7 +68,10 @@ function lit<T extends THREE.MeshStandardMaterial>(m: T, gloss = 1, car = false)
         shine = min(shine, vec3(1.25));
         ${car ? `// soft light from under and behind: outlines the sills, wheels and front bumper
         float under = smoothstep(0.45, -0.75, inverseTransformDirection(normal, viewMatrix).y), edge = 1.0 - nv;
-        outgoingLight += lift * vec3(1.0, 0.74, 0.5) * (edge * edge * edge * (0.04 + 0.3 * under) * (gloss > 0.0 ? 1.0 : 0.12) + under * (0.01 + 0.2 * diffuseColor.rgb));` : ""}
+        outgoingLight += lift * vec3(1.0, 0.74, 0.5) * (edge * edge * edge * (0.04 + 0.3 * under) * (gloss > 0.0 ? 1.0 : 0.12) + under * (0.01 + 0.2 * diffuseColor.rgb)) * (outline > 0.0 ? 0.3 : 1.0);
+        // a soft warm edge on dark paint, strongest where it faces up and while the room is still dark, so the shape stays clear of the wall
+        if (outline > 0.0) outgoingLight = mix(vec3(dot(outgoingLight, vec3(0.3, 0.6, 0.1))), outgoingLight, 0.22); // black stays black, not brown
+        outgoingLight += min(lift * 6.0, 1.0) * (1.6 - 0.8 * lift) * outline * vec3(1.0, 0.87, 0.72) * edge * sqrt(edge) * (0.06 + 0.94 * smoothstep(-0.1, 1.0, inverseTransformDirection(normal, viewMatrix).y));` : ""}
         outgoingLight += shine;
         diffuseColor.a = clamp(diffuseColor.a + dot(shine, vec3(0.4)) + rim * 0.4, 0.0, 1.0);
         #include <opaque_fragment>`).replace("#include <tonemapping_fragment>", "gl_FragColor.rgb = gammaOut(finish(gl_FragColor.rgb));").replace("gl_FragColor.rgb = gammaOut(gl_FragColor.rgb);", "");
@@ -78,23 +81,43 @@ function lit<T extends THREE.MeshStandardMaterial>(m: T, gloss = 1, car = false)
 }
 
 let model: Promise<GLTF> | null = null;
-const loadCar = () => (model ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync("/car/car.glb"));
+export const loadCar = () => (model ??= new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync("/car/car.glb").then((g) => { straighten(g.scene); return g; }));
 
-function paintCar(scene: THREE.Object3D) {
-  const std = (o: THREE.MeshStandardMaterialParameters, g?: number) => lit(new THREE.MeshStandardMaterial(o), g, true);
+/** The model comes with its front wheels turned 30 degrees. Straight, like the real car, they show the rims and the red calipers. */
+function straighten(scene: THREE.Object3D) {
+  const turn = new THREE.Matrix4(), v = new THREE.Vector3(), n = new THREE.Vector3(), spin = new THREE.Matrix3(), side = [-1, 1].map((k) => new THREE.Matrix4().makeTranslation(k * 0.976, 0, 1.485).multiply(turn.makeRotationY(Math.PI / 6)).multiply(new THREE.Matrix4().makeTranslation(k * -0.976, 0, -1.485)));
+  spin.setFromMatrix4(turn); scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || !/^(Tire|Rim|Disc|Brake$)/.test((mesh.material as THREE.Material).name)) return;
+    const g = mesh.geometry, p = g.attributes.position, q = g.attributes.normal, there = mesh.matrixWorld, back = there.clone().invert(), out = new THREE.Matrix3().getNormalMatrix(there), home = new THREE.Matrix3().getNormalMatrix(back);
+    const P = new Float32Array(p.count * 3), N = new Float32Array(p.count * 3);
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(there); n.fromBufferAttribute(q, i);
+      if (v.z > 0) { v.applyMatrix4(side[v.x > 0 ? 1 : 0]); n.applyMatrix3(out).applyMatrix3(spin).applyMatrix3(home).normalize(); }
+      v.applyMatrix4(back).toArray(P, i * 3); n.toArray(N, i * 3);
+    }
+    g.setAttribute("position", new THREE.BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.BufferAttribute(N, 3)); g.computeBoundingSphere();
+  });
+}
+
+/** Matte black with dark wheels and red calipers, after the car that hangs in the cafe. `other` swaps in different paint (scripts/render-white-car.mjs). */
+export function paintCar(scene: THREE.Object3D, other: Record<string, (m: THREE.MeshStandardMaterial) => THREE.Material> = {}) {
+  const std = (o: THREE.MeshStandardMaterialParameters, g?: number, outline?: number) => lit(new THREE.MeshStandardMaterial(o), g, true, outline);
   const looks: Record<string, (m: THREE.MeshStandardMaterial) => THREE.Material> = {
-    "Paint 1 Carmine": (m) => lit(new THREE.MeshPhysicalMaterial({ color: "#5c0f0a", metalness: 0.55, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.05, aoMap: m.aoMap, aoMapIntensity: 0.6 }), 1, true),
-    "Paint 2 Carmine": (m) => lit(new THREE.MeshPhysicalMaterial({ color: "#171311", metalness: 0.3, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.12, aoMap: m.aoMap, aoMapIntensity: 0.5 }), 0.8, true),
-    Glass: () => std({ color: "#050404", metalness: 0, roughness: 0.02, transparent: true, opacity: 0.88, depthWrite: false }, 1.2),
+    "Paint 1 Carmine": (m) => std({ color: "#0d0d0e", metalness: 0, roughness: 0.5, aoMap: m.aoMap, aoMapIntensity: 0.6 }, 1.5, 0.15),
+    "Paint 2 Carmine": (m) => std({ color: "#08080a", metalness: 0, roughness: 0.4, aoMap: m.aoMap, aoMapIntensity: 0.5 }, 1.2, 0.13),
+    Glass: () => std({ color: "#050404", metalness: 0, roughness: 0.02, transparent: true, opacity: 0.88, depthWrite: false }, 1.2, 0.08),
     "Interior 3 Carmine": (m) => std({ color: "#8c6f55", roughness: 0.6, metalness: 0, aoMap: m.aoMap }, 0.3), // taupe leather
-    // Satin silver. Partly non-metal on purpose: a pure metal only mirrors the dark room, and thin spokes then sparkle
-    Rim2: () => std({ color: "#9a948b", metalness: 0.5, roughness: 0.5 }, 0.25),
-    Rim1: () => std({ color: "#837d75", metalness: 0.5, roughness: 0.52 }, 0.25),
-    Tiretread: (m) => std({ color: "#0d0c0b", roughness: 0.88, normalMap: m.normalMap, normalScale: new THREE.Vector2(0.16, 0.16) }, 0.08),
-    Tireside: () => std({ color: "#0f0e0d", roughness: 0.8 }, 0.1),
-    Disc: () => std({ color: "#77716a", metalness: 0.5, roughness: 0.55 }, 0.1),
-    Brake: (m) => std({ color: "#a3140a", metalness: 0.1, roughness: 0.35, aoMap: m.aoMap }),
+    // Satin black. Partly non-metal on purpose: a pure metal only mirrors the dark room, and thin spokes then sparkle
+    Rim2: () => std({ color: "#1f1d1c", metalness: 0.4, roughness: 0.45 }, 0.6, 0.22),
+    Rim1: () => std({ color: "#191716", metalness: 0.4, roughness: 0.48 }, 0.6, 0.22),
+    Tiretread: (m) => std({ color: "#0d0c0b", roughness: 0.88, normalMap: m.normalMap, normalScale: new THREE.Vector2(0.16, 0.16) }, 0.08, 0.12),
+    Tireside: () => std({ color: "#0f0e0d", roughness: 0.8 }, 0.1, 0.12),
+    Disc: () => std({ color: "#4a4642", metalness: 0.5, roughness: 0.55 }, 0.1),
+    Brake: (m) => std({ color: "#e01c0c", metalness: 0, roughness: 0.35, aoMap: m.aoMap }),
     Mirror: () => std({ color: "#c9c4bd", metalness: 1, roughness: 0.04 }),
+    ...other,
   };
   const lamps = { head: null as THREE.MeshStandardMaterial | null, tail: null as THREE.MeshStandardMaterial | null };
   const made = new Map<THREE.Material, THREE.Material>();
@@ -104,8 +127,8 @@ function paintCar(scene: THREE.Object3D) {
     const old = mesh.material as THREE.MeshStandardMaterial;
     let m = made.get(old);
     if (!m) {
-      m = looks[old.name]?.(old) ?? (/light/.test(old.name) ? lit(old, 0) : lit(old, /Mechanical|Trim|Panel/.test(old.name) ? 0 : 0.6, true)); // hidden parts must not catch the ceiling
-      made.set(old, m);
+      m = looks[old.name]?.(old) ?? (/light/.test(old.name) ? lit(old, 0) : lit(old, /Mechanical|Trim|Panel/.test(old.name) ? 0 : 0.6, true, 0.1)); // hidden parts must not catch the ceiling
+      m.name = old.name; made.set(old, m); // keeps its name, so painting twice gives the same result
       if (old.name === "Headlight") { lamps.head = old; old.emissive.set("#fff1d6"); old.color.set("#22201d"); }
       if (old.name === "Brakelight") { lamps.tail = old; old.emissive.set("#ff1a08"); }
       if (old.name === "Signallight") old.emissiveIntensity = 0.15;
@@ -163,7 +186,7 @@ function HangingCar({ portrait }: { portrait: boolean }) {
     c.a = THREE.MathUtils.clamp(c.a + c.v * h, -0.13, 0.13);
     const t = clock.elapsedTime, idle = calm ? 0 : 1;
     pivot.current!.rotation.set(c.a * 0.22 + idle * Math.sin(t * 0.53) * 0.004, 0, c.a + idle * Math.sin(t * 0.71) * 0.006);
-    body.current!.rotation.set(0, (portrait ? 0.46 : 0.74) + c.a * 0.5 + idle * Math.sin(t * 0.37) * 0.012, 0);
+    body.current!.rotation.set(0, (portrait ? 0.56 : 0.62) + c.a * 0.5 + idle * Math.sin(t * 0.37) * 0.012, 0);
     pivot.current!.updateMatrixWorld();
     built.hooks.forEach((p, i) => {
       v.copy(p).add(SEAT); body.current!.localToWorld(v); pivot.current!.worldToLocal(v);
@@ -179,7 +202,7 @@ function HangingCar({ portrait }: { portrait: boolean }) {
   return (
     <group position-y={ROOF + 0.6}>
       <group ref={pivot}>
-        <group position={[portrait ? 0 : 0.1, -(ROOF + 0.6) + (portrait ? 0.1 : 0.02), 0]} rotation-z={portrait ? -0.16 : -0.25}>
+        <group position={[portrait ? 0 : 0.1, -(ROOF + 0.6) + (portrait ? 0.2 : 0.24), 0]} rotation-z={portrait ? -0.16 : -0.25}>
           <group ref={body}>
             <primitive object={scene} position={SEAT} />
             {built.head.map((p, i) => (
@@ -226,6 +249,8 @@ function Room({ lamp }: { lamp: React.RefObject<THREE.DirectionalLight | null> }
       p = (modelMatrix * vec4(position,1.)).xyz; c = vec3(.012, .009, .007);
       ends = smoothstep(5.4, 3.2, abs(dot(p.xy - vec2(-1.2, -.42), vec2(${Math.cos(SLOPE).toFixed(4)}, ${Math.sin(SLOPE).toFixed(4)})))) * strip;
       for (int i = 0; i < 5; i++) { float x = p.x - (-3.6 + 1.8 * float(i)); c += vec3(1., .9, .78) * tubes[i] * .13 * exp(-x * x * .9) * smoothstep(-2.6, 2.7, p.y); }
+      // washed a little brighter behind the car, so that black reads against it
+      c += vec3(1., .88, .72) * (tubes[0] + tubes[1] + tubes[2] + tubes[3] + tubes[4]) * .062 * exp(-pow(p.x - .3, 2.) * .07 - pow(p.y - .55, 2.) * .3);
       c += vec3(1., .85, .6) * head * .1 * exp(-pow(distance(p.xy, vec2(3.6, -.9)), 2.) * .3);
       gl_Position = projectionMatrix * viewMatrix * vec4(p,1.); }`,
     fragmentShader: `varying vec3 p, c; varying float ends; uniform sampler2D plaster; ${FINISH}

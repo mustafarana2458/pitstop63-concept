@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { statusAt } from "@/lib/hours";
 
 const MAPS = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent("PitStop 63, 182 CCA-1, DHA Phase 6, Lahore, Pakistan")}`;
@@ -20,6 +20,22 @@ function Status() {
   );
 }
 
+/** The second car, already hanging and waiting. Two pictures made from the garage's 3D model (scripts/render-white-car.mjs): its lights come on when you get there. */
+function NextCar() {
+  const box = useRef<HTMLDivElement>(null), [on, setOn] = useState(false);
+  useEffect(() => {
+    const io = new IntersectionObserver(([e]) => setOn(e.intersectionRatio >= 0.6), { threshold: 0.6 });
+    io.observe(box.current!); return () => io.disconnect();
+  }, []);
+  const img = (name: string, more: object) => <img src={`/car/white-${name}.webp`} srcSet={`/car/white-${name}-small.webp 760w, /car/white-${name}.webp 1400w`} sizes="(min-width: 768px) 37vw, 92vw" width={1400} height={817} loading="lazy" decoding="async" {...more} />;
+  return (
+    <div ref={box} className="next-car relative aspect-[12/7] overflow-hidden bg-night" data-on={on}>
+      {img("off", { alt: "", className: "absolute inset-0 size-full object-cover" })}
+      {img("on", { alt: "White sports car with a black hood, black roof and large rear wing, hanging from cables under warm strip lights", className: "next-car-lit absolute inset-0 size-full object-cover" })}
+    </div>
+  );
+}
+
 export function Visit() {
   return (
     <section id="visit" aria-labelledby="visit-title" className="relative bg-taupe px-[clamp(1.25rem,3vw,3rem)] py-[clamp(3.5rem,9vw,8rem)] text-ink">
@@ -33,9 +49,12 @@ export function Visit() {
           <address className="wide text-[clamp(1.5rem,3.1vw,3rem)] uppercase not-italic leading-[1.02]">182 CCA-1,<br />DHA Phase 6,<br />Lahore</address>
           <a href={MAPS} target="_blank" rel="noreferrer" className="tag label inline-flex min-h-14 items-center self-start bg-cream px-9 text-lg text-roast transition-colors hover:bg-white">Get directions</a>
         </div>
-        <div className="soon flex min-h-56 flex-col justify-between gap-10 p-6 md:p-9">
-          <p className="label text-lg">Coming soon</p>
-          <p className="wide text-[clamp(1.5rem,3.1vw,3rem)] uppercase leading-[1.02]">Lake City</p>
+        <div className="flex flex-col">
+          <NextCar />
+          <div className="soon flex flex-1 flex-col justify-end gap-2 p-6 md:p-9">
+            <p className="label text-lg">Coming soon</p>
+            <p className="wide text-[clamp(1.5rem,3.1vw,3rem)] uppercase leading-[1.02]">Lake City</p>
+          </div>
         </div>
       </div>
     </section>

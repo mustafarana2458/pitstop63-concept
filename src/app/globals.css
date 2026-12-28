@@ -56,6 +56,12 @@ body { font-family: var(--font-sans); color: var(--color-cream); overflow-x: cli
 /* Not built yet: hazard stripes at the logo's angle */
 .soon { background: repeating-linear-gradient(127deg, transparent 0 2.2rem, rgb(75 46 42 / .13) 2.2rem 4.4rem), #c9bca7; }
 
+/* The second car's strip lights stutter on, like the tubes in the garage */
+.next-car-lit { opacity: 0; transition: opacity 250ms; }
+.next-car[data-on="true"] .next-car-lit { opacity: 1; animation: strike 900ms linear; }
+@keyframes strike { 0% { opacity: 0; } 5%, 9% { opacity: .7; } 13%, 22% { opacity: .05; } 26%, 31% { opacity: .85; } 36%, 44% { opacity: .15; } 100% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .next-car[data-on="true"] .next-car-lit { animation: none; } }
+
 .finish { width: 15vw; transform: skewX(-20deg); background: conic-gradient(var(--color-cream) 25%, #2a1714 0 50%, var(--color-cream) 0 75%, #2a1714 0) 0 0 / 7.5vw 7.5vw; }
 .footer-mark svg { overflow: visible; }
 .footer-mark path { stroke: var(--color-night); stroke-width: 18; paint-order: stroke; } /* a clean dark edge over the checks */
