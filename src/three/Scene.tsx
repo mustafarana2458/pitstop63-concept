@@ -8,6 +8,7 @@ import { BRAKE, END, FINISH, span } from "@/lib/lap";
 import { resting } from "@/lib/quiet";
 import { rig, useStore } from "@/lib/store";
 import { Cup, LapCup } from "./Cup";
+import { Debug, DEBUG } from "./Debug";
 import { Tunnel } from "./Tunnel";
 import { bean } from "./geometry";
 import { hash, shadowTexture, softBean } from "./textures";
@@ -299,6 +300,7 @@ export default function Scene({ mobile }: { mobile: boolean }) {
       <Lights resolution={mobile ? 128 : 256} />
       <CameraRig />
       <Draw />
+      {DEBUG && <Debug name="hero" tier={tier} values={() => `scroll ${rig.s.toFixed(2)}  drink ${rig.pos.toFixed(2)}`} />}
       <Suspense fallback={null}>
         <Precompiled>
           <Track mobile={mobile} />

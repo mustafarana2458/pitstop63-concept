@@ -7,6 +7,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { resting } from "@/lib/quiet";
 import { useStore } from "@/lib/store";
+import { Debug, DEBUG } from "./Debug";
 import { Governor } from "./Scene";
 
 /** Scroll positions, in screens since the garage pinned, at which each light comes on. */
@@ -449,14 +450,14 @@ function Painter({ layers, every, sharp, part }: { layers: Layers; every: number
 /** Works out which lights are on from the scroll position. Each one stutters like a real tube as it starts. */
 function Switches({ section, ready }: { section: React.RefObject<HTMLElement | null>; ready: React.RefObject<boolean> }) {
   const since = useRef<number[]>(Array(7).fill(-1));
-  useFrame(({ clock }) => {
+  useFrame(() => {
     const el = section.current;
     if (!el || !ready.current) return;
-    const p = -el.getBoundingClientRect().top / innerHeight, t = clock.elapsedTime, calm = useStore.getState().reduced;
+    const p = -el.getBoundingClientRect().top / innerHeight, t = performance.now() / 1000, calm = useStore.getState().reduced; // not the canvas clock: that returns to 0 after every pause, which made the lights negative
     const level = [STRIP, ...TUBES, HEADLIGHTS].map((at, i) => {
       if (p < at) { since.current[i] = -1; return 0; }
       if (since.current[i] < 0) since.current[i] = t;
-      const a = t - since.current[i];
+      const a = Math.max(0, t - since.current[i]); // a light is never less than off
       if (calm) return 1;
       if (i === 0) return Math.min(1, a / 0.7);
       if (i === 6) return a < 0.13 ? 1 : a < 0.28 ? 0 : a < 0.41 ? 1 : a < 0.56 ? 0 : Math.min(1, 0.6 + (a - 0.56) * 2); // two flashes, then on
@@ -544,6 +545,8 @@ export default function Garage({ section, live, mobile }: { section: React.RefOb
         </Environment>
         <Eye portrait={portrait} />
         <Switches section={section} ready={ready} />
+        {DEBUG && <Debug name="garage" tier={tier} values={() => { const el = section.current!, f = (x: number) => x.toFixed(2);
+          return `headlights ${f(L.head.value)}  strip ${f(L.strip.value)}  tubes ${L.tubes.value.map(f).join(" ")}\nfade: heading ${el.style.getPropertyValue("--lit")}  car edge ${f(L.lift.value)}  reflection ${L.mirrorOn.value}  position ${f(-el.getBoundingClientRect().top / innerHeight)}`; }} />}
         <Suspense fallback={null}>
           <group ref={stage} visible={false}><Room lamp={lamp} /><HangingCar portrait={portrait} /></group>
           <directionalLight ref={lamp} position={[1.5, 5, 6]} color="#fff0dc" onUpdate={(l) => l.layers.enableAll()} />
